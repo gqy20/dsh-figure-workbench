@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "lesson9",
+  "name": "第九课 · 合成数据",
+  "description": "课堂合成数据：24 个样本，A/B/C 三组，含两条无效记录。用于点选、标注、排除重算与导出守卫练习。",
+  "seedDataset": "examples/lesson9.csv",
+  "mapping": { "sampleId": "sample_id", "group": "group", "value": "value" },
+  "groupOrder": ["A", "B", "C"],
+  "groupColors": { "A": "#2f6fed", "B": "#0f7c66", "C": "#b4661b" },
+  "primaryPair": ["A", "B"],
+  "requirements": {
+    "guard": "strict",
+    "evidenceFields": ["device", "failure", "source", "recordedAt"],
+    "minEvidenceChars": 2
+  },
+  "evidence": [
+    { "sampleId": "S01", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S02", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    {
+      "sampleId": "S03",
+      "status": "missing",
+      "device": "",
+      "failure": "",
+      "source": "",
+      "recordedAt": "",
+      "note": "课程记录未保留 S03 的设备故障证据，因此不能作为正式剔除依据。"
+    },
+    { "sampleId": "S04", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S05", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S06", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S07", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "", "note": "原表取值为空，统计脚本已跳过。" },
+    { "sampleId": "S08", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S09", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S10", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S11", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S12", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S13", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S14", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S15", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S16", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S17", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S18", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S19", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "", "note": "原表取值为 ERR，统计脚本已跳过。" },
+    { "sampleId": "S20", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S21", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S22", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S23", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "S24", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" }
+  ],
+  "definitions": { "agents": "AGENTS.md", "rules": "definitions.json" }
+}

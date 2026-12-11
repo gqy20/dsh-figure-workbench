@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Figure workbench",
+    "description": "Import a grouped CSV, select and label points, branch on exclusions, compare Welch results, preview a bounded declarative plotting script, and export an SVG, manifest and statistics receipt only after the evidence guard passes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

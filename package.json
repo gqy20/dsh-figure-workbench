@@ -1,0 +1,72 @@
+{
+  "name": "dsh-figure-workbench",
+  "version": "0.1.6",
+  "private": true,
+  "type": "module",
+  "description": "Interactive figure workbench for DeepSeek Harness: import grouped CSV data, edit the figure in place, compute Welch comparisons, branch on exclusions, and export guarded, auditable analysis files.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "definitions.json",
+    "host",
+    "shared",
+    "python",
+    "examples",
+    "projects",
+    "src/shared/figure.ts",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "build:client": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/build.mjs && node --test tests/entry.test.mjs tests/figure.test.mjs tests/guard.test.mjs tests/receipt.test.mjs tests/python-stats.test.mjs tests/workbench.test.mjs",
+    "test:python": "node --test tests/python-stats.test.mjs",
+    "clean": "node scripts/clean.mjs",
+    "pack:check": "pnpm pack --pack-destination .pack"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.1.9",
+    "esbuild": "0.25.12",
+    "highlight.js": "11.11.1",
+    "react": "^19.1.1",
+    "typescript": "^5.9.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gqy20/dsh-figure-workbench.git"
+  },
+  "homepage": "https://github.com/gqy20/dsh-figure-workbench#readme",
+  "packageManager": "pnpm@10.13.1"
+}

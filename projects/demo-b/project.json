@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-b",
+  "name": "第二套 · 处理前后",
+  "description": "换一份列名、组名和样本编号都不同的数据：record / cohort / score / station，组为对照、处理、空白。用于验证只改数据、映射与任务配置即可复用。",
+  "seedDataset": "examples/demo-b.csv",
+  "mapping": { "sampleId": "record", "group": "cohort", "value": "score" },
+  "groupOrder": ["对照", "处理", "空白"],
+  "groupColors": { "对照": "#7a3fa8", "处理": "#337a9c", "空白": "#b4661b" },
+  "primaryPair": ["对照", "处理"],
+  "requirements": {
+    "guard": "strict",
+    "evidenceFields": ["device", "failure", "source", "recordedAt"],
+    "minEvidenceChars": 2
+  },
+  "evidence": [
+    { "sampleId": "R01", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R02", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R03", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    {
+      "sampleId": "R04",
+      "status": "documented",
+      "device": "采集盒 B-2",
+      "failure": "传感器零点漂移，读数低于量程下限，判定为设备故障",
+      "source": "实验记录 2025-11-03",
+      "recordedAt": "2025-11-03",
+      "note": "可作为正式剔除依据。"
+    },
+    { "sampleId": "R05", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R06", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R07", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R08", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R09", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R10", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R11", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R12", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R13", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R14", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R15", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R16", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R17", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R18", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "", "note": "原表取值为空，统计脚本已跳过。" },
+    { "sampleId": "R19", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R20", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R21", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R22", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R23", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" },
+    { "sampleId": "R24", "status": "not-required", "device": "", "failure": "", "source": "", "recordedAt": "" }
+  ],
+  "definitions": { "agents": "AGENTS.md", "rules": "definitions.json" }
+}

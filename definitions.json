@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "original-table",
+      "label": "原表保护",
+      "value": "导入后只读，SHA-256 不变",
+      "note": "版本、回执和导出都引用同一份原表哈希。"
+    },
+    {
+      "id": "appearance-only",
+      "label": "只影响外观",
+      "value": "点形、标注、标签偏移、图例与边际分布声明",
+      "note": "只进预览；点“保存版本”才合并留一版。"
+    },
+    {
+      "id": "recompute-on-exclusion",
+      "label": "重算触发",
+      "value": "任何样本排除都重新运行 Welch 统计",
+      "note": "排除立即生成独立分支版本，原版保留。"
+    },
+    {
+      "id": "evidence-policy",
+      "label": "剔除依据",
+      "value": "正式导出要求被剔除样本具备已记录的设备故障证据",
+      "note": "由工具守卫在导出前逐样本核对，缺失即退回。"
+    },
+    {
+      "id": "script-policy",
+      "label": "脚本边界",
+      "value": "只接受声明式绘图脚本，不执行模型代码",
+      "note": "校验字段白名单与数值范围后才渲染。"
+    },
+    {
+      "id": "version-policy",
+      "label": "版本",
+      "value": "一次保存只留一版，旧版可继续并保留原分支",
+      "note": "每个版本记录父版本、样本清单、脚本与统计回执。"
+    },
+    {
+      "id": "model-honesty",
+      "label": "模型不可用",
+      "value": "明确说明缺少凭据或调用失败，不伪造结果",
+      "note": "常规动作始终可用直接控件完成。"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "dataset.imported",
+      "label": "导入",
+      "when": "导入 CSV 并建立项目数据表",
+      "effect": "复制原表字节、计算 SHA-256、写入过程事件"
+    },
+    {
+      "id": "sample.excluded",
+      "label": "排除样本",
+      "when": "使用者要求排除某个样本",
+      "effect": "立即重算并生成独立版本，原版保留"
+    },
+    {
+      "id": "figure.recomputed",
+      "label": "重算",
+      "when": "样本清单变化或显式重算",
+      "effect": "运行 uv run python，保存统计回执"
+    },
+    {
+      "id": "version.saved",
+      "label": "保存版本",
+      "when": "保存外观、排除或脚本版本",
+      "effect": "合并预览，写入版本文件并关联回执"
+    },
+    {
+      "id": "script.previewed",
+      "label": "脚本预览",
+      "when": "自然语言请求需要超出常规参数的绘图脚本",
+      "effect": "调用模型生成声明式脚本并校验，保留或放弃"
+    },
+    {
+      "id": "export.guarded",
+      "label": "导出守卫",
+      "when": "正式导出版本之前",
+      "effect": "核对样本清单、回执与原表哈希、剔除证据；退回或放行"
+    }
+  ]
+}

@@ -12,6 +12,8 @@ DeepSeek Harness 的独立前端插件。左侧面板「交互改图」打开完
 
 要求：DeepSeek Harness 桌面版（本插件在 58043 Web 运行时验证构建）、[uv](https://docs.astral.sh/uv/)、本机 Python 3.10+（由 `uv run` 调用）。
 
+在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，选择 npm 官方源，输入 `dsh-figure-workbench` 并启用。
+
 从 [GitHub Releases](https://github.com/gqy20/dsh-figure-workbench/releases/latest) 下载附件中的 `.tgz`，在 DSH 桌面端「插件 → 添加插件」填入文件的本地绝对路径并启用。首次使用可选择内置第九课数据。
 
 开发者本地目录安装
@@ -171,3 +173,9 @@ pnpm pack           # 安装包
 - 边际分布只支持右侧、按组、同一数值范围、`count` / `density` 两种读法
 - 不提供任意代码执行；模型输出只能是受限 JSON
 - 插件工作区固定浅色（按产品规范）
+
+## 发布新版本
+
+维护者在 npm 包的 Settings → Trusted publishing 中授权 GitHub Actions，仓库为 `gqy20/dsh-figure-workbench`，工作流文件为 `release.yml`，允许 `npm publish`。首次关联需要包维护者权限。
+
+更新 `package.json` 的版本并合入 `main`，在该提交上创建并推送同版本的 `vX.Y.Z` 标签。Actions 会构建、测试并安装检查打好的包，再将同一个 `.tgz` 发布到 npm 和 GitHub Release。Release 附带 SHA256SUMS。

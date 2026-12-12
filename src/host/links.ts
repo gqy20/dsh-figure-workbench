@@ -30,7 +30,7 @@ export class SessionLinks {
   private latest = new Map<string, string>();
   constructor(private bind: (target: Record<string, unknown>) => Promise<string>) {}
 
-  focus({ sessionId, token, target, clear }: Record<string, any>) {
+  focus({ sessionId, token, target, clear, follow }: Record<string, any>) {
     if (
       typeof sessionId !== 'string' ||
       !sessionId ||
@@ -44,7 +44,12 @@ export class SessionLinks {
       if (current?.token === token) this.active.delete(sessionId);
     } else if (target) {
       for (const [id, item] of this.active) if (item.expires < Date.now()) this.active.delete(id);
-      this.active.set(sessionId, { target, token, expires: Date.now() + 60000 });
+      this.active.set(sessionId, {
+        target,
+        token,
+        ref: follow && this.latest.get(sessionId) === follow ? follow : undefined,
+        expires: Date.now() + 60000,
+      });
     } else if (current?.token === token) current.expires = Date.now() + 60000;
     return { ok: true };
   }

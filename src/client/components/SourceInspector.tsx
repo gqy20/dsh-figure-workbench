@@ -204,15 +204,67 @@ export function SourceInspector({
   chosen,
   select,
   comparing,
+  base,
   ...focus
 }: {
   view: View;
   chosen?: Point;
   comparing: boolean;
+  base?: View;
   select: (id: string) => void;
 } & Focus) {
   const points = view.output?.points ?? [];
   const index = chosen ? points.indexOf(chosen) : -1;
+  const before = base?.output?.receipt,
+    after = view.output?.receipt;
+  const trial = view.version?.plan.exclusions?.at(-1);
+  if (
+    !chosen &&
+    base &&
+    trial &&
+    trial.records.length &&
+    view.version?.plan.exclusions?.length !== (base.version?.plan.exclusions?.length ?? 0)
+  ) {
+    return (
+      <div className="fw-trial-summary">
+        <h3>
+          排除试算 · {base.version?.id} → {view.version?.id}
+        </h3>
+        <p>
+          {trial.samples?.join('、') ?? trial.records.map((n) => '#' + n).join('、')}　{trial.reason}
+        </p>
+        <Fields
+          items={[
+            [
+              '纳入记录',
+              base.output!.rows.length -
+                base.output!.dropped.length +
+                ' → ' +
+                (view.output!.rows.length - view.output!.dropped.length),
+            ],
+            ...(!before || !after
+              ? []
+              : before.groupOrder.map(
+                  (g) =>
+                    [g + ' 组', before.groupStats[g].n + ' → ' + (after.groupStats[g]?.n ?? '—')] as [
+                      string,
+                      string,
+                    ],
+                )),
+            ...(before?.primary && after?.primary
+              ? [
+                  [
+                    before.primary.key + ' · p',
+                    (before.primary.p ?? '—') + ' → ' + (after.primary.p ?? '—'),
+                  ] as [string, string],
+                ]
+              : []),
+          ]}
+        />
+        <p>试算保留原版，正式导出前仍需复核。</p>
+      </div>
+    );
+  }
   return (
     <>
       <div className="fw-row fw-object-line">

@@ -12,6 +12,7 @@ import { welchPlan } from '../shared/research.js';
 import type { EvidenceRecord } from '../shared/types.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { appendFile, readFile, writeFile, copyFile, rename, mkdir, readdir, rm } from 'node:fs/promises';
 import { capabilities, executable } from './runtime.js';
@@ -26,6 +27,7 @@ import {
   type View,
   type Policy,
   type Journal,
+  type RuleDraft,
 } from '../shared/research.js';
 
 const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
@@ -57,9 +59,35 @@ async function persist(p: Research) {
   await writeFile(tmp, serialize(p));
   await rename(tmp, manifest(p.id));
 }
+// Windows may briefly keep a newly written directory open. Retry only the atomic rename.
+async function publishDirectory(temp: string, dest: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rename(temp, dest);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || attempt >= 4 || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
+      await delay(40 * 2 ** attempt);
+    }
+  }
+}
+const counters = new Map<string, number>();
+export async function journal(id: string) {
+  return (await readFile(join(directory(id), 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .slice(-150)
+    .map((line) => JSON.parse(line) as Journal);
+}
+export async function activity(id: string, since?: number) {
+  const tick = counters.get(id) ?? 0;
+  if (since === tick) return { tick };
+  return { tick, log: await journal(id) };
+}
 export async function log(id: string, event: string, message: string, version = '') {
   const entry = { time: new Date().toISOString(), event, message: message.slice(0, 6000), version };
   await appendFile(join(directory(id), 'events.jsonl'), JSON.stringify(entry) + '\n');
+  counters.set(id, (counters.get(id) ?? 0) + 1);
 }
 function str(x: unknown, limit = 4000) {
   if (typeof x !== 'string' || x.length > limit) throw Error('缺少文本字段或内容过长');
@@ -235,7 +263,7 @@ async function execute(dir: string, p: Research, plan?: Plan, signal?: AbortSign
 async function runLocked(
   dir: string,
   p: Research,
-  mode: 'run' | 'inspect' | 'check',
+  mode: 'run' | 'inspect' | 'check' | 'preview',
   full: boolean,
   signal?: AbortSignal,
 ) {
@@ -354,7 +382,104 @@ export async function reuse(source: Research, v: Revision, files: { name: string
   }
 }
 
-export async function saveRules(p: Research, raw: Policy) {
+function ruleText(policy: Policy) {
+  return { instructions: policy.instructions, rules: policy.rules ?? '', check: policy.check };
+}
+function baseline(p: Research) {
+  return hash(
+    serialize([p.policy, p.versions.map((v) => [v.id, v.hashes['result.json'], v.hashes['review.json']])]),
+  );
+}
+export async function stageRule(p: Research, version: string, input: unknown, signal?: AbortSignal) {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    Object.keys(input).some((k) => !['reason', 'instructions', 'rules', 'check'].includes(k))
+  )
+    throw Error('规则草案仅接受 reason、instructions、rules、check');
+  const spec = input as Record<string, string>;
+  const reason = str(spec.reason, 500).trim();
+  const active = ruleText(p.policy);
+  const prior = p.proposal?.baseline === baseline(p) ? p.proposal.candidate : active;
+  const candidate = {
+    instructions: str(spec.instructions ?? prior.instructions, 12000),
+    rules: str(spec.rules ?? prior.rules, 12000),
+    check: str(spec.check ?? prior.check, 4000).trim(),
+  };
+  if (!reason || !candidate.instructions.trim() || !candidate.check)
+    throw Error('请说明改动原因并保留约定和检查');
+  if (serialize(candidate) === serialize(active)) throw Error('与现行规则相同，无需启用');
+  const v = revision(p, version);
+  if (!v) throw Error('请先保留一个数据或图形版本，以便试跑新规则');
+  const cases = [
+    v,
+    ...p.versions
+      .filter((item) => item.id !== v.id)
+      .reverse()
+      .slice(0, 3),
+  ];
+  const temp = join(directory(p.id), 'preview-' + uid());
+  await mkdir(temp);
+  try {
+    await log(p.id, 'rules.preview', '试跑 ' + cases.map((c) => c.id).join('、'), v.id);
+    await writeFile(
+      join(temp, 'request.json'),
+      serialize({ active: active.check, candidate: candidate.check, count: cases.length }),
+    );
+    for (const [index, item] of cases.entries()) {
+      const result = await readOutput(p, item);
+      const receipt = result.receipt;
+      const statistics = receipt
+        ? {
+            groups: receipt.groupStats,
+            primary: receipt.primary,
+            pairs: receipt.pairs,
+            effective: receipt.effective,
+          }
+        : {};
+      await writeFile(
+        join(temp, 'case-' + index + '.json'),
+        JSON.stringify({ result, plan: item.plan, statistics }),
+      );
+    }
+    const results: (true | string)[][] = JSON.parse(await runLocked(temp, p, 'preview', false, signal));
+    signal?.throwIfAborted();
+    const proposal: RuleDraft = {
+      id: uid(),
+      version: v.id,
+      baseline: baseline(p),
+      candidate,
+      reason,
+      tests: cases.map((item, i) => ({ version: item.id, before: results[i][0], after: results[i][1] })),
+    };
+    p.proposal = proposal;
+    await persist(p);
+    await log(p.id, 'rules.proposed', reason, v.id);
+    return proposal;
+  } catch (error) {
+    await log(p.id, 'rules.failed', String(error), v.id);
+    throw error;
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+export async function decideRule(p: Research, v: Revision, token: string, approve: boolean) {
+  const draft = p.proposal;
+  if (!draft || draft.id !== token) throw Error('草案已更新或已处理，请重新核对');
+  if (!approve) {
+    delete p.proposal;
+    await persist(p);
+    await log(p.id, 'rules.dismissed', draft.reason, v.id);
+    return;
+  }
+  if (draft.version !== v.id || draft.baseline !== baseline(p))
+    throw Error('基准版本、规则或复核记录已变化，请重新试跑');
+  for (const t of draft.tests) await readOutput(p, revision(p, t.version)!);
+  await saveRules(p, draft.candidate, draft);
+}
+export async function saveRules(p: Research, raw: Policy, draft?: RuleDraft) {
+  const previous = ruleText(p.policy);
   p.policy = {
     instructions: str(raw.instructions, 12000),
     rules: str(raw.rules ?? '', 12000),
@@ -362,11 +487,19 @@ export async function saveRules(p: Research, raw: Policy) {
     study: p.policy.study,
   };
   if (!p.policy.instructions.trim() || !p.policy.check.trim()) throw Error('请填写项目约定和可执行检查');
+  delete p.proposal;
+  (p.ruleHistory ??= []).push({
+    time: new Date().toISOString(),
+    reason: draft?.reason ?? '手动更新规则',
+    previous,
+    next: ruleText(p.policy),
+    tests: draft?.tests ?? [],
+  });
   await mkdir(join(workDir(p.id), 'rules'), { recursive: true });
   await writeFile(join(workDir(p.id), 'rules', 'analysis.md'), p.policy.rules ?? '');
   await writeFile(join(workDir(p.id), 'AGENTS.md'), p.policy.instructions);
   await persist(p);
-  await log(p.id, 'rules.changed', '已更新规则，历史版本保留原规则快照。请重新运行后导出。');
+  await log(p.id, 'rules.changed', draft?.reason ?? '手动更新规则，重新分析后生效');
 }
 export function revision(p: Research, id?: string) {
   const v = id ? p.versions.find((v) => v.id === id) : p.versions.at(-1);
@@ -387,7 +520,13 @@ export async function resolveSelection(p: Research, base: Revision | undefined, 
   });
 }
 
-export async function trial(p: Research, base: Revision, selection: unknown, reason: unknown) {
+export async function trial(
+  p: Research,
+  base: Revision,
+  selection: unknown,
+  reason: unknown,
+  signal?: AbortSignal,
+) {
   const why = str(reason, 500).trim();
   if (!why) throw Error('请说明排除试算的依据');
   const points = await resolveSelection(p, base, selection);
@@ -396,7 +535,7 @@ export async function trial(p: Research, base: Revision, selection: unknown, rea
   if (serialize(base.policy) !== serialize(p.policy)) throw Error('规则已经更新，先重算基准版本');
   if (base.plan.mode === 'full') await verified(p, base, false);
   const records = points.flatMap((pt) => pt.records);
-  return analyze(p, base.id, base.plan, '排除试算', undefined, { records, reason: why });
+  return analyze(p, base.id, base.plan, '排除试算', signal, { records, reason: why });
 }
 
 export async function analyze(
@@ -445,11 +584,28 @@ export async function analyze(
         base?.id,
       );
     const stages = await prepareStages(dir, temp, plan, id, base);
+    await log(
+      p.id,
+      'workflow.input',
+      stages.table === id
+        ? plan.clean
+          ? '执行清洗脚本'
+          : '读取原始记录'
+        : '核验并沿用 ' + stages.table + ' 的数据表',
+      id,
+    );
     const out = await execute(temp, p, plan, signal);
     if (mapping) bindSamples(p, plan, out.rows, mapping);
     signal?.throwIfAborted();
     if (plan.welch) {
+      await log(
+        p.id,
+        'statistics.before',
+        stages.analysis === id ? '计算 Welch 检验' : '沿用 ' + stages.analysis + ' 的检验回执',
+        id,
+      );
       await writeStatistics(temp, p, id, plan, out, stages.analysis !== id);
+      await log(p.id, 'rules.before', '根据最终统计回执检查规则', id);
       out.verdict = JSON.parse(await runLocked(temp, p, 'check', false, signal));
       await writeFile(join(temp, 'result.json'), serialize(out));
       await log(
@@ -483,7 +639,7 @@ export async function analyze(
       dropped: out.dropped.length,
       verdict: out.verdict,
     };
-    await rename(temp, join(dir, id));
+    await publishDirectory(temp, join(dir, id));
     p.versions.push(v);
     await persist(p);
     await log(
@@ -502,6 +658,13 @@ export async function analyze(
           out.environment.python +
           ' · uv.lock ' +
           out.environment.lock,
+        id,
+      );
+    if (validation.annotations.length)
+      await log(
+        p.id,
+        'labels.verified',
+        validation.annotations.map((l) => l.target + ' · ' + l.text).join('、'),
         id,
       );
     await log(p.id, 'workflow.stages', serialize(validation.stages), id);
@@ -530,7 +693,7 @@ export async function readOutput(p: Research, v?: Revision) {
   if (hash(bytes) !== v.hashes['result.json']) throw Error('分析结果已改变');
   return JSON.parse(bytes.toString()) as Output;
 }
-async function verified(p: Research, v: Revision, requireVerdict = true) {
+async function verified(p: Research, v: Revision, requireVerdict = true, audit = false) {
   const dir = directory(p.id),
     path = join(dir, v.id);
   if (serialize((await loadResearch(p.id)).policy) !== serialize(v.policy))
@@ -540,17 +703,21 @@ async function verified(p: Research, v: Revision, requireVerdict = true) {
       if (hash(await readFile(join(base, 'input-' + i))) !== file.sha256)
         throw Error('原件指纹不匹配 · ' + file.name);
   }
+  if (audit) await log(p.id, 'check.input', p.files.length + ' 份原件与留版指纹一致', v.id);
   for (const name of artifacts(v.plan))
     if (hash(await readFile(join(dir, v.id, name))) !== v.hashes[name]) throw Error('归档校验失败 · ' + name);
   const request = await json<any>(join(path, 'request.json'));
   if (serialize(request) !== serialize({ files: p.files, plan: v.plan, ...v.policy }))
     throw Error('处理脚本或规则快照与回执不一致');
   const out = await readOutput(p, v);
+  if (audit) await log(p.id, 'check.archive', '版本文件、处理脚本与规则快照一致', v.id);
   if (requireVerdict && out.verdict !== true) throw Error(out.verdict);
   return out;
 }
 export async function validate(p: Research, v: Revision) {
-  const result = await verified(p, v);
+  await log(p.id, 'check.start', '核验当前版本的导出条件', v.id);
+  const result = await verified(p, v, true, true);
+  await log(p.id, 'check.policy', '当前规则与留版一致，分析检查通过', v.id);
   if (result.dropped.length) {
     const review = await json<{ reason: string; digest: string; evidence?: EvidenceRecord[] }>(
       join(directory(p.id), v.id, 'review.json'),
@@ -566,9 +733,13 @@ export async function validate(p: Research, v: Revision) {
       hash(await readFile(join(directory(p.id), v.id, 'review.json'))) !== v.hashes['review.json']
     )
       throw Error('复核记录已改变，请重新复核');
+    if (v.requiredEvidence.length)
+      await log(p.id, 'check.evidence', v.requiredEvidence.join('、') + ' 的排除证据已核对', v.id);
     if (!review?.reason.trim() || review.digest !== v.hashes['result.json'])
       throw Error('有 ' + result.dropped.length + ' 条未纳入记录，请在「数据」中核对并填写本版本的处理依据');
+    await log(p.id, 'check.review', result.dropped.length + ' 条未纳入记录已复核', v.id);
   }
+  await log(p.id, 'check.passed', '已满足本版导出条件', v.id);
 }
 export async function review(p: Research, v: Revision, reason: string, evidence?: EvidenceRecord[]) {
   const output = await verified(p, v);
@@ -627,7 +798,7 @@ export async function deliver(p: Research, v: Revision) {
         command +
         ' 可重算。input-N 是原始文件，名称与指纹见 manifest.json。request.json 包含处理代码与规则。result.json 保存逐条映射与排除原因。请勿公开包含敏感数据的原始文件。',
     );
-    await rename(temp, dest);
+    await publishDirectory(temp, dest);
     await log(p.id, 'export.completed', dest, v.id);
     return dest;
   } catch (e) {
@@ -647,11 +818,7 @@ export async function view(id: string, version: string): Promise<View> {
   if (!id) return { projects, log: [], capabilities: capabilities() };
   const project = await loadResearch(id),
     v = revision(project, version);
-  const log = (await readFile(join(directory(id), 'events.jsonl'), 'utf8'))
-    .trim()
-    .split('\n')
-    .slice(-150)
-    .map((line) => JSON.parse(line) as Journal);
+  const log = await journal(id);
   const output = await readOutput(project, v);
   const review = v
     ? await json<{ reason: string; digest: string; evidence?: EvidenceRecord[] }>(

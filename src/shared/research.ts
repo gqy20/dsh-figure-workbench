@@ -121,7 +121,23 @@ export interface Revision {
   verdict: true | string;
   author: string;
 }
+export interface RuleDraft {
+  id: string;
+  version: string;
+  baseline: string;
+  reason: string;
+  candidate: Omit<Policy, 'study'>;
+  tests: { version: string; before: true | string; after: true | string }[];
+}
 export interface Research {
+  proposal?: RuleDraft;
+  ruleHistory?: {
+    time: string;
+    reason: string;
+    previous: Omit<Policy, 'study'>;
+    next: Omit<Policy, 'study'>;
+    tests: RuleDraft['tests'];
+  }[];
   schemaVersion: 2;
   id: string;
   name: string;
@@ -146,7 +162,8 @@ export interface View {
   svg?: string;
   review?: string;
   projectDraft?: Plan;
-  proposal?: string;
+  trialParent?: string;
+  trialBase?: View;
   log: Journal[];
   note?: string;
   path?: string;

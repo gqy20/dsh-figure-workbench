@@ -12,6 +12,9 @@ import {
   planOf,
   revision,
   validate,
+  stageRule,
+  trial,
+  journal,
 } from './research.js';
 import type { Plan, Research, Revision } from '../shared/research.js';
 import { capabilities } from './runtime.js';
@@ -79,7 +82,7 @@ export class AgentBridge {
     let current = base,
       path = '',
       count = 0,
-      proposal = '';
+      trialParent = '';
     const currentVersion = () => {
       if (!current) throw Error('请先运行分析');
       return current;
@@ -128,6 +131,10 @@ export class AgentBridge {
         },
         statistics: out.receipt?.primary,
         verification: current?.validation,
+        pendingRule: p.proposal,
+        ruleHistory: p.ruleHistory?.slice(-2),
+        check: current?.verdict,
+        policyChanged: current && JSON.stringify(current.policy) !== JSON.stringify(p.policy),
         policy: {
           ...p.policy,
           study: p.policy.study && { task: p.policy.study.task, requirements: p.policy.study.requirements },
@@ -149,12 +156,58 @@ export class AgentBridge {
           environment: current ? (await readOutput(p, current)).environment : undefined,
         }),
       },
+      figure_governance: {
+        description: '核对当前版 Host 过程、检查与退回原因，读取待确认草案、最近两次规则变更。无需参数。',
+        run: async () => ({
+          version: current?.id,
+          check: current?.verdict,
+          requiredEvidence: current?.requiredEvidence,
+          proposal: p.proposal,
+          history: p.ruleHistory?.slice(-2),
+          events: (await journal(p.id))
+            .filter((e) => e.version === current?.id || e.event.startsWith('rules.'))
+            .filter((e) => !e.event.startsWith('tools/') && !e.event.endsWith('.bound'))
+            .slice(-20),
+        }),
+      },
       figure_propose_rule: {
-        description: '提出 Python 导出规则草案，由研究者在规则页保存后才启用。payload 为完整检查脚本。',
-        run: async (s) => {
-          if (!s.trim() || s.length > 4000) throw Error('草案为空或过长');
-          proposal = s;
-          return '仅生成草案，未启用';
+        description:
+          '根据对话修改治理规则。JSON 字符串含 reason（原因）、check（完整 Monty Python 布尔检查，失败返回原因文本）、rules（专题约定）、instructions（项目约定）。后面三项可省略未修改的字段。Host 在当前及历史版本试跑，必须由用户在右栏确认。',
+        run: async (s, signal) => {
+          editable();
+          const proposal = await stageRule(p, currentVersion().id, JSON.parse(s), signal);
+          return {
+            state: '仅试跑，等待用户在右栏确认，现行规则未变',
+            tests: proposal.tests,
+            reason: proposal.reason,
+          };
+        },
+      },
+      figure_trial: {
+        description:
+          '仅对提问时选中的对象做排除试算。payload 是纯文本试算理由，不传编号。保留原版，新版仅供比较，不替用户复核。',
+        run: async (reason, signal) => {
+          editable();
+          const before = currentVersion();
+          if (before.plan.mode === 'full') throw Error('完整科研版请在画布确认试算');
+          const out = await readOutput(p, before),
+            targets = activeIds(out);
+          if (!targets.length || targets.length !== selected.length)
+            throw Error('请先在图中选择要试算的对象，试算只对当前选择生效');
+          const next = await trial(p, before, targets, reason, signal);
+          current = next;
+          trialParent = before.id;
+          const changed = await readOutput(p, next);
+          return {
+            version: next.id,
+            base: before.id,
+            check: next.verdict,
+            requiredEvidence: next.requiredEvidence,
+            excluded: changed.receipt?.excluded,
+            before: out.receipt?.primary ?? out.analysis,
+            after: changed.receipt?.primary ?? changed.analysis,
+            verification: next.validation,
+          };
         },
       },
       figure_inspect: {
@@ -347,7 +400,13 @@ export class AgentBridge {
       figure_validate: {
         description: '核对当前版文件指纹、规则和人工复核。payload 为空字符串。',
         run: async () => {
-          await validate(p, currentVersion());
+          const v = currentVersion();
+          try {
+            await validate(p, v);
+          } catch (error) {
+            await log(p.id, 'check.failed', String(error), v.id);
+            throw error;
+          }
           return '检查通过';
         },
       },
@@ -363,7 +422,7 @@ export class AgentBridge {
     return {
       context,
       tools,
-      result: () => ({ version: current?.id ?? '', projectDraft, path, proposal }),
+      result: () => ({ version: current?.id ?? '', projectDraft, path, trialParent }),
     };
   }
 }

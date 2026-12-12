@@ -3,7 +3,7 @@ import * as React from 'react';
 import { request } from './api';
 export interface SessionProps {
   sessionId: string;
-  onIdle(listener: () => void): (() => void) | undefined;
+  watchRunning(listener: (state: boolean) => void): (() => void) | undefined;
 }
 interface Selection {
   label: string;
@@ -65,20 +65,22 @@ export function SelectionHint({ sessionId }: { sessionId: string }) {
   );
 }
 
-interface LinkProps<T> extends SessionProps {
+interface LinkProps<T> {
+  sessionId: string;
+  running: boolean;
   target: Record<string, unknown>;
   label: string;
-  automatic: boolean;
+
   disabled?: boolean;
   receive: (update: T) => void;
 }
 
 export function FigureLink<T>({
   sessionId,
-  onIdle,
+  running,
   target,
   label,
-  automatic,
+
   disabled,
   receive,
 }: LinkProps<T>) {
@@ -89,10 +91,14 @@ export function FigureLink<T>({
   const [override, setOverride] = React.useState<boolean>();
   const [visible, setVisible] = React.useState(false);
   const [status, setStatus] = React.useState<'waiting' | 'ready' | 'error'>('waiting');
-  const enabled = !disabled && (override ?? automatic);
+  const enabled = !disabled && (override ?? true);
+  const continuation = React.useRef<
+    { ref: string; cursor: number; project: unknown; version: unknown } | undefined
+  >(undefined);
+  const trigger = React.useRef<(() => void) | undefined>(undefined);
   React.useLayoutEffect(() => {
     setOverride(undefined);
-  }, [identity]);
+  }, [target.id, sessionId]);
   React.useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
     observer.observe(el.current!);
@@ -103,8 +109,12 @@ export function FigureLink<T>({
     const token = crypto.randomUUID();
     const body = { sessionId, token };
     const selection = { label, unlink: () => setOverride(false) };
-    let lastRef = '',
-      cursor = 0,
+    const follow = continuation.current;
+    continuation.current = undefined;
+    const carried =
+      follow && follow.project === target.id && follow.version === target.version ? follow : undefined;
+    let lastRef = carried?.ref ?? '',
+      cursor = carried?.cursor ?? 0,
       stopped = false;
     const focus = (extra: object) =>
       enqueue(sessionId, () => request('/research/focus', 'POST', { ...body, ...extra }));
@@ -115,10 +125,11 @@ export function FigureLink<T>({
         setStatus('error');
       }
     };
-    void focus({ target: JSON.parse(identity) })
+    void focus({ target: JSON.parse(identity), follow: lastRef })
       .then(() => {
         if (stopped) return;
         setStatus('ready');
+        trigger.current?.();
         publish(sessionId, selection);
       })
       .catch(fail);
@@ -129,29 +140,56 @@ export function FigureLink<T>({
     const timer = setInterval(() => {
       void focus({}).catch(fail);
     }, 25000);
-    const release = onIdle(() => {
-      void request<T & { ref?: string; cursor: number }>('/research/updates', 'POST', {
-        ...body,
-        lastRef,
-        cursor,
-      })
-        .then((data) => {
-          if (stopped || !data.ref) return;
+    let reading = false,
+      again = false;
+    const read = async () => {
+      if (stopped) return;
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      try {
+        const data = await request<T & { ref?: string; cursor: number; version?: { id: string } }>(
+          '/research/updates',
+          'POST',
+          { ...body, lastRef, cursor },
+        );
+        if (!stopped && data.ref) {
           lastRef = data.ref;
           cursor = data.cursor;
+          if (data.version?.id !== target.version)
+            continuation.current = { ref: lastRef, cursor, project: target.id, version: data.version?.id };
           update.current(data);
-        })
-        .catch(fail);
-    });
+        }
+      } catch {
+        fail();
+      } finally {
+        reading = false;
+        if (again && !stopped) {
+          again = false;
+          void read();
+        }
+      }
+    };
+    trigger.current = read;
     return () => {
       stopped = true;
-      release?.();
+      trigger.current = undefined;
       clearInterval(timer);
       if (linked.get(sessionId) === selection) publish(sessionId);
       window.removeEventListener('pagehide', detach);
       detach();
     };
-  }, [enabled, visible, sessionId, identity, label, onIdle]);
+  }, [enabled, visible, sessionId, identity, label]);
+  React.useEffect(() => {
+    if (!enabled || !visible) return;
+    const read = () => trigger.current?.();
+    read();
+    if (!running) return;
+    const timer = setInterval(read, 420);
+    return () => clearInterval(timer);
+  }, [enabled, visible, running]);
   const active = enabled && status === 'ready';
   return (
     <button

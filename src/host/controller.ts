@@ -17,6 +17,9 @@ import {
   review,
   saveRules,
   validate,
+  activity,
+  decideRule,
+  stageRule,
 } from './research.js';
 
 interface Execution {
@@ -50,7 +53,7 @@ export class ResearchController {
   readonly tool = {
     name: 'figure_workbench',
     description:
-      '交互改图。仅使用当前会话本轮提供的 ref。先调用 context，按其中 operations、skill 和规则操作。清洗用 figure_clean，选中点标注用 figure_edit，查来源用 figure_trace，payload 为其字符串输入。不得通过其他工具改写项目或代替人工确认。',
+      '交互改图。仅使用当前会话本轮提供的 ref。先调用 context，按其中 operations、skill 和规则操作。清洗用 figure_clean，选中点标注用 figure_edit，查来源用 figure_trace，排除试算用 figure_trial，解释治理用 figure_governance，修改规则用 figure_propose_rule，payload 为其字符串输入。不得通过其他工具改写项目或代替人工确认。',
     parameters: {
       type: 'object',
       required: ['ref', 'action'],
@@ -73,6 +76,7 @@ export class ResearchController {
       try {
         const latest = await loadResearch(id);
         if (
+          latest.proposal?.id !== project.proposal?.id ||
           latest.versions.length !== project.versions.length ||
           latest.versions.some(
             (v, i) => v.hashes['review.json'] !== project.versions[i].hashes['review.json'],
@@ -93,10 +97,12 @@ export class ResearchController {
             operations: Object.fromEntries(Object.entries(task.tools).map(([k, v]) => [k, v.description])),
           });
         }
+        await log(id, 'tools.started', action, task.result().version);
         const result = await task.tools[action].run(payload, exec.signal);
         if (
           [
             'figure_clean',
+            'figure_trial',
             'figure_edit',
             'figure_run',
             'figure_welch',
@@ -108,7 +114,13 @@ export class ResearchController {
         await log(id, 'tools/result', action + ' · 完成 · ' + exec.callId, task.result().version);
         return JSON.stringify(result);
       } catch (error) {
-        await log(id, 'tools/result', action + ' · 失败 · ' + exec.callId, task.result().version);
+        entry.cursor++;
+        await log(
+          id,
+          'tools.failed',
+          action + ' · ' + String((error as Error).message).slice(-400),
+          task.result().version,
+        );
         throw error;
       } finally {
         this.locked.delete(id);
@@ -138,6 +150,7 @@ export class ResearchController {
       version = String(body.version ?? ''),
       note = '',
       path = '';
+    if (action === 'activity') return activity(id, body.tick);
     if (action === 'view') return view(id, version);
     if (action === 'focus') return this.links.focus(body);
     if (action === 'updates') {
@@ -148,7 +161,12 @@ export class ResearchController {
       const { cursor } = entry;
       if (!cursor || (cursor === body.cursor && (!body.token || body.lastRef === ref))) return { cursor };
       const { version, ...changes } = entry.task.result();
-      return { ...(await view(entry.project.id, version)), ...changes, cursor, ref };
+      const trialBase =
+        changes.trialParent &&
+        entry.project.versions.find((v) => v.id === version)?.parent === changes.trialParent
+          ? await view(entry.project.id, changes.trialParent)
+          : undefined;
+      return { ...(await view(entry.project.id, version)), ...changes, trialBase, cursor, ref };
     }
     if (!id && action !== 'import') throw Error('请选择项目');
     if (action === 'import') {
@@ -203,6 +221,23 @@ export class ResearchController {
         version = (await analyze(p, version, body.plan, '工作台')).id;
       } else if (action === 'trial' && v && version) {
         version = (await trial(p, v, body.points, body.reason)).id;
+      } else if (action === 'decideRule' && v && version) {
+        const approve = body.approve === true;
+        await decideRule(p, v, body.token, approve);
+        note = approve ? '规则已启用，原版保留。请重新运行后再导出。' : '草案已放弃，现行规则未变。';
+        if (approve && v.plan.mode !== 'full') {
+          try {
+            const next = await analyze(p, v.id, v.plan, '规则更新');
+            version = next.id;
+            note = '';
+          } catch (error) {
+            note = '规则已启用，重新检查失败。' + String(error);
+          }
+        }
+      } else if (action === 'revertRule' && v && version) {
+        const last = p.ruleHistory?.at(-1);
+        if (!last || last.time !== body.time) throw Error('规则历史已变化，请重新核对');
+        await stageRule(p, version, { ...last.previous, reason: '恢复上次变更前的规则' });
       } else if (action === 'rules') {
         await saveRules(p, body.policy);
         note = '已保存规则。重新分析后新规则生效。';

@@ -66,14 +66,14 @@ export function apply(ctx: PluginContext): void {
   );
   const panel = (sessionId: string) => ({
     sessionId,
-    onIdle(listener: () => void) {
+    watchRunning(listener: (state: boolean) => void) {
       const session = ctx.sessions.binding(sessionId)?.session;
       if (!session) return;
       let running = session.getSnapshot().running;
-      if (!running) listener();
+      listener(running);
       return session.subscribe(() => {
         const next = session.getSnapshot().running;
-        if (running && !next) listener();
+        if (running !== next) listener(next);
         running = next;
       });
     },

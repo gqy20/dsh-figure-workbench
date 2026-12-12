@@ -502,6 +502,19 @@ def render(base, result, plan):
 
 def main(base, mode):
     req = json.loads((base / "request.json").read_text(encoding="utf-8"))
+    if mode == "preview":
+        # Evaluate candidate rules against frozen inputs without running the analysis again.
+        outcomes = []
+        for index in range(req["count"]):
+            case = json.loads((base / f"case-{index}.json").read_text(encoding="utf-8"))
+            result = case["result"]
+            args = (result["points"], result["dropped"], result["analysis"], case["statistics"])
+            outcomes.append([
+                verify_rules(result["rows"], case["plan"], code, *args)
+                for code in (req["active"], req["candidate"])
+            ])
+        print(json.dumps(outcomes))
+        return
     if mode == "check":
         # Welch rules must see the actual final groups and primary comparison.
         result = json.loads((base / "result.json").read_text(encoding="utf-8"))

@@ -126,9 +126,12 @@ test('multi-sheet xlsx + TSV + JSON + JSONL, session-bound native tools, many-to
     fixed.points.map((o) => o.id),
     ['p1'],
   );
-  await selected.invoke('figure_propose_rule', 'True if not dropped else "请勿排除"');
+  await selected.invoke(
+    'figure_propose_rule',
+    JSON.stringify({ reason: '检查未纳入记录', check: 'True if not dropped else "请勿排除"' }),
+  );
   const draft = await selected.updates();
-  assert.match(draft.proposal, /请勿排除/);
+  assert.match(draft.project.proposal.candidate.check, /请勿排除/);
   assert.equal(draft.project.policy.check, p.policy.check);
   const saved = await agent.dispatch('export', { id });
   assert.ok(saved.path);
@@ -734,4 +737,92 @@ test('final rules see the recomputed receipt and fail closed on unrecognised uni
   assert.match(unknown.note, /清洗记录 1/);
   const base = await local.dispatch('view', { id, version: 'v2' });
   assert.equal(base.output.receipt.groupStats.A.n, 3);
+});
+
+test('Host reports turn progress, trials are bound to the selection, rules require tested approval and can be restored', async () => {
+  const {
+    project: { id },
+  } = await local.dispatch('import', { example: true });
+  const first = await reference({ id, points: [] });
+  const initial = await local.dispatch('activity', { id });
+  assert.deepEqual(await local.dispatch('activity', { id, tick: initial.tick }), { tick: initial.tick });
+  const job = first.invoke('figure_welch', '');
+  let seen = false;
+  for (let i = 0; i < 50; i++) {
+    const { log } = await local.dispatch('activity', { id, tick: initial.tick });
+    if (log?.some((x) => x.event === 'workflow.input') && !log.some((x) => x.event === 'version.created')) {
+      seen = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await job;
+  assert.ok(seen);
+  const baseline = await first.updates();
+  await assert.rejects(first.invoke('figure_trial', '无选择'), /选择/);
+  const chosen = baseline.output.points.find((pt) => pt.records[0] === 3);
+  const linked = await reference({ id, version: 'v1', points: [chosen.id] });
+  const result = await linked.invoke('figure_trial', '核对样本敏感性');
+  assert.deepEqual(result.excluded, ['S03']);
+  assert.equal(result.after.p, 0.0002);
+  const update = await linked.updates();
+  assert.equal(update.trialBase.version.id, 'v1');
+  await assert.rejects(linked.invoke('figure_export'), /S03/);
+  const failure = await linked.updates(update.cursor);
+  assert.ok(failure.log.some((e) => e.event === 'check.input'));
+  assert.ok(failure.log.some((e) => e.event === 'export.blocked' && e.version === 'v2'));
+  const spec = {
+    reason: '每组至少 7 条',
+    check:
+      'True if not statistics or min(g["n"] for g in statistics["groups"].values()) >= 7 else "组内样本不足"',
+  };
+  const propose = await linked.invoke('figure_propose_rule', JSON.stringify(spec));
+  assert.deepEqual(propose.tests, [
+    { version: 'v2', before: true, after: '组内样本不足' },
+    { version: 'v1', before: true, after: true },
+  ]);
+  const draft = (await linked.updates()).project.proposal;
+  const next = await reference({ id, version: 'v2', points: [] });
+  assert.equal((await next.invoke('context')).pendingRule.reason, spec.reason);
+  assert.ok((await next.invoke('figure_governance')).events.some((e) => e.event === 'export.blocked'));
+  await assert.rejects(
+    next.invoke('figure_propose_rule', JSON.stringify({ reason: '跳过复核', study: {} })),
+    /仅接受/,
+  );
+  await assert.rejects(next.invoke('figure_propose_rule', JSON.stringify({ reason: '异常', check: '1/0' })));
+  assert.equal((await local.dispatch('view', { id })).project.proposal.id, draft.id);
+  await next.invoke(
+    'figure_propose_rule',
+    JSON.stringify({ reason: '标注最低样本要求', rules: '每组至少 7 条' }),
+  );
+  const pending = (await next.updates()).project.proposal;
+  assert.equal(pending.candidate.check, spec.check);
+  assert.notEqual((await next.invoke('context')).policy.check, spec.check);
+  const decide = (token, version = 'v2', approve = true) =>
+    local.dispatch('decideRule', { id, version, token, approve });
+  await assert.rejects(decide(draft.id), /草案/);
+  await assert.rejects(decide(pending.id, 'v1'), /基准版本/);
+  await assert.rejects(next.invoke('decideRule', pending.id), /无效/);
+  const changed = await decide(pending.id);
+  assert.equal(changed.version.id, 'v3');
+  assert.equal(changed.version.verdict, '组内样本不足');
+  assert.equal(changed.version.validation.sameStatistics, true);
+  assert.equal(changed.project.ruleHistory.length, 1);
+  assert.equal(changed.project.proposal, undefined);
+  await assert.rejects(next.invoke('figure_export'), /更新/);
+  await assert.rejects(local.dispatch('export', { id, version: 'v2' }), /规则已经更新/);
+  await assert.rejects(local.dispatch('export', { id, version: 'v3' }), /组内样本不足/);
+  const rollback = await local.dispatch('revertRule', {
+    id,
+    version: 'v3',
+    time: changed.project.ruleHistory[0].time,
+  });
+  const restored = await decide(rollback.project.proposal.id, 'v3');
+  assert.equal(restored.version.verdict, true);
+  await assert.rejects(local.dispatch('export', { id, version: 'v4' }), /S03.*证据/);
+  const other = await reference({ id, version: 'v4', points: [] });
+  await other.invoke('figure_propose_rule', JSON.stringify(spec));
+  const discarded = await decide((await other.updates()).project.proposal.id, 'v4', false);
+  assert.equal(discarded.project.proposal, undefined);
+  assert.equal(discarded.project.versions.length, 4);
 });

@@ -113,17 +113,17 @@ test('the client artifact is wrapped for window.__ModuleLoader__ and registers t
   });
   assert.equal(tab.kind, 'dsh-figure-workbench');
   assert.equal(registrations[0].key, tab.id);
-  let refreshes = 0;
-  const release = registrations[0].inject('a').onIdle(() => refreshes++);
-  assert.equal(refreshes, 1);
+  const transitions = [];
+  const release = registrations[0].inject('a').watchRunning((state) => transitions.push(state));
+  assert.deepEqual(transitions, [false]);
   running = true;
   changed();
   changed();
-  assert.equal(refreshes, 1);
+  assert.deepEqual(transitions, [false, true]);
   running = false;
   changed();
   changed();
-  assert.equal(refreshes, 2);
+  assert.deepEqual(transitions, [false, true, false]);
   release();
   assert.equal(changed, undefined);
   assert.deepEqual(injections, [

@@ -14,6 +14,7 @@ import { Properties, SelectedList } from '../components/Properties';
 import type { Caption } from '../../shared/research';
 import { AnalysisRecord, SavedEnvironment } from '../components/AnalysisRecord';
 import { DataRecords, SourceInspector, SourceName, UnmatchedRecords } from '../components/SourceInspector';
+import { ActivityBar, ProcessLog, RulesPanel } from '../components/Governance';
 import { PanelIcon } from '../components/PanelIcon';
 import { initialPlan, defaultPolicy, type View, type Plan } from '../../shared/research';
 
@@ -29,7 +30,7 @@ function asFile(file: File) {
     reader.readAsDataURL(file);
   });
 }
-export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Translate }) {
+export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t: Translate }) {
   const storageKey = 'dshfw-project/' + sessionId;
   const [evidence, setEvidence] = React.useState<EvidenceRecord[]>([]);
   const [view, setView] = React.useState<View>({ projects: [], log: [] });
@@ -83,6 +84,38 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
   const sampleId =
     chosen?.records.length === 1 ? out?.rows[chosen.records[0] - 1]?.raw[sampleField] : undefined;
   const draftId = (p?.id ?? '') + '/' + (v?.id ?? '') + '/';
+  const [running, setRunning] = React.useState(false);
+  React.useEffect(() => watchRunning(setRunning), [watchRunning]);
+  React.useEffect(() => {
+    if (!p?.id) return;
+    let closed = false,
+      fetching = false,
+      tick: number | undefined;
+    const sync = async () => {
+      if (closed || fetching) return;
+      fetching = true;
+      try {
+        const data = await request<{ tick: number; log?: View['log'] }>('/research/activity', 'POST', {
+          id: p.id,
+          tick,
+        });
+        if (!closed && data.log) {
+          tick = data.tick;
+          setView((old) => (old.project?.id === p.id ? { ...old, log: data.log! } : old));
+        }
+      } catch (e) {
+        if (!closed) setError('读取执行记录失败 · ' + String(e));
+      } finally {
+        fetching = false;
+      }
+    };
+    void sync();
+    const timer = running || busy ? setInterval(sync, 380) : undefined;
+    return () => {
+      closed = true;
+      clearInterval(timer);
+    };
+  }, [p?.id, running, busy]);
   const draftKey = draftId + ids.join(',');
   const select = (next: string[], add = false, source?: number) => {
     const merged = new Set(add ? ids : []);
@@ -175,10 +208,11 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
     p?.name ||
     '';
   function applyView(data: View, action: string, next?: Tab) {
+    const proposalChanged = data.project?.proposal?.id !== p?.proposal?.id;
     setView(data);
     setEvidence(data.evidence ?? []);
 
-    if (['view', 'reuse', 'import', 'run', 'agent', 'trial'].includes(action)) {
+    if (['view', 'decideRule', 'revertRule', 'reuse', 'import', 'run', 'agent', 'trial'].includes(action)) {
       setPlan(data.projectDraft ?? data.version?.plan);
       if (action !== 'agent' || data.version?.id !== v?.id) {
         // Match by source records, never by the ordinal p1/p2 of a different version.
@@ -190,7 +224,7 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
         select(covered.size === marked.size ? retained.map((point) => point.id) : []);
         setDataTab(data.version?.plan.kind === 'table' ? '清洗结果' : '原始记录');
         setBrush(false);
-        setOthers(action === 'trial' ? [view] : []);
+        setOthers(data.trialBase ? [data.trialBase] : action === 'trial' ? [view] : []);
       }
       setReason('');
       setDirty(false);
@@ -199,23 +233,23 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
       else localStorage.removeItem(storageKey);
     }
     if (action === 'review') setReason('');
-    if (['rules', 'view', 'reuse', 'import', 'agent'].includes(action)) {
+    if (['rules', 'view', 'decideRule', 'revertRule', 'reuse', 'import', 'agent'].includes(action)) {
       setPolicy(data.project?.policy ?? defaultPolicy);
       setRulesDirty(false);
     }
-    if (
+    if (data.project?.proposal && (proposalChanged || action === 'revertRule')) setTab('规则');
+    else if (action === 'agent' && tab === '过程' && !data.projectDraft) setTab('过程');
+    else if (data.trialBase) setTab('版本');
+    else if (action === 'decideRule' && data.version?.id !== v?.id) setTab('过程');
+    else if (action === 'agent' && data.version?.id === v?.id && !data.projectDraft && !data.path) return;
+    else if (
       data.output?.receipt &&
       !(marked.size && data.version?.validation.sameStatistics) &&
       action === 'agent' &&
-      !data.projectDraft &&
-      !data.proposal
+      !data.projectDraft
     )
       setTab('统计回执');
-    else if (data.proposal && data.project) {
-      setPolicy({ ...data.project.policy, check: data.proposal });
-      setRulesDirty(true);
-      setTab('规则');
-    } else if (data.projectDraft) setTab('分析记录');
+    else if (data.projectDraft) setTab('分析记录');
     else if (next)
       setTab(next === '图形' && (!data.version || data.version.plan.kind === 'table') ? '数据' : next);
   }
@@ -409,10 +443,9 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
         {p && (
           <FigureLink<View>
             sessionId={sessionId}
-            onIdle={onIdle}
+            running={running}
             target={{ ...ctx, points: ids, compare, projectDraft: pending ? plan : undefined }}
             label={label}
-            automatic={!!ids.length || !!compare.length || pending || !chart}
             disabled={
               !!busy || editing || rulesDirty || !!missing.length || trialReason !== undefined || reviewing
             }
@@ -449,17 +482,29 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
             onClick={() => setTab('规则')}
           >
             <ControlIcon name="settings" />
-            {rulesDirty && '•'}
+            {(rulesDirty || p?.proposal) && '•'}
           </button>
         )}
       </header>
-      {(busy || error || view.note || view.path) && (
+      {p && (
+        <ActivityBar
+          view={view}
+          busy={busy}
+          running={running}
+          open={(t) => {
+            setOthers([]);
+            setTab(t);
+          }}
+        />
+      )}
+      {!p && busy && (
+        <div role="status" className="fw-status">
+          正在核对原始数据…
+        </div>
+      )}
+      {(error || view.note || view.path) && !busy && (
         <div role="status" className={'fw-status' + (error ? ' is-error' : '')}>
-          {busy
-            ? busy === 'run' && full
-              ? '正在准备项目环境并运行科研脚本，首次解析依赖可能需要几分钟…'
-              : '正在处理，请稍候…'
-            : error || (view.path ? '导出包含原始文件，分享前请核对。\n' + view.path : view.note)}
+          {error || (view.path ? '导出包含原始文件，分享前请核对。\n' + view.path : view.note)}
 
           {!busy && (
             <button
@@ -643,7 +688,9 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
                           </button>
                         )}
                       </div>
-                      {v.verdict === true ? (
+                      {JSON.stringify(v.policy) !== JSON.stringify(p.policy) ? (
+                        <span className="fw-verdict is-error">规则已更新，待重新检查</span>
+                      ) : v.verdict === true ? (
                         <span className="fw-verdict">
                           <svg
                             width="16"
@@ -798,6 +845,7 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
                           />
                         ) : (
                           <SourceInspector
+                            base={compareOpen ? others.find((d) => d.version?.id === v?.parent) : undefined}
                             view={view}
                             chosen={chosen}
                             comparing={tab === '版本' && comparing}
@@ -961,72 +1009,21 @@ export function ResearchPanel({ sessionId, onIdle, t }: SessionProps & { t: Tran
                 </>
               )}
               {tab === '规则' && (
-                <fieldset disabled={!!busy}>
-                  <h3>项目约定 · AGENTS.md</h3>
-                  <p>这些要求会随分析任务交给 DSH Agent。下方 Python 检查独立执行。</p>
-                  <textarea
-                    rows={5}
-                    value={policy.instructions}
-                    onChange={(e) => {
-                      setRulesDirty(true);
-                      setPolicy({ ...policy, instructions: e.target.value });
-                    }}
-                  />
-                  <h3>专题规则 · rules/analysis.md</h3>
-                  <textarea
-                    rows={4}
-                    value={policy.rules ?? ''}
-                    onChange={(e) => {
-                      setRulesDirty(true);
-                      setPolicy({ ...policy, rules: e.target.value });
-                    }}
-                  />
-                  <h3>正式导出检查 · Rules</h3>
-                  {view.proposal && rulesDirty && <b>Agent 草案，尚未生效。请核对后保存。</b>}
-                  <p>
-                    可读取清洗表 table、points、dropped、total、plan 和 analysis。Welch 还提供 statistics 中的
-                    groups、primary 和 pairs。通过时返回 True，退回时返回原因。保存后重新运行才能正式导出。
-                  </p>
-                  <textarea
-                    className="fw-code"
-                    rows={4}
-                    value={policy.check}
-                    onChange={(e) => {
-                      setRulesDirty(true);
-                      setPolicy({ ...policy, check: e.target.value });
-                    }}
-                  />
-                  <button className="dshfw-btn dshfw-btn-primary" onClick={() => run('rules', { policy })}>
-                    保存规则
-                  </button>
-                  <h3>自动检查 · Hooks</h3>
-                  <p>
-                    导入时登记原件指纹。执行时逐行绑定来源，聚合时合并来源。导出时核对原件、脚本、产物与规则快照，未纳入记录须人工复核。
-                  </p>
-                  {v && (
-                    <section className="fw-snapshot">
-                      <h3>{v.id} 运行时的规则</h3>
-                      <pre>
-                        {v.policy.instructions}
-                        {'\n'}
-                        {v.policy.rules}
-                        {'\n'}
-                        {v.policy.check}
-                      </pre>
-                    </section>
-                  )}
-                </fieldset>
+                <RulesPanel
+                  view={view}
+                  policy={policy}
+                  dirty={rulesDirty}
+                  disable={!!busy || running || dirty || reviewing}
+                  change={(value) => {
+                    setRulesDirty(value !== p.policy);
+                    setPolicy(value);
+                  }}
+                  run={run}
+                />
               )}
-              {tab === '过程' &&
-                [...view.log].reverse().map((e, i) => (
-                  <article key={i}>
-                    <b>
-                      {e.event}　{e.version}
-                    </b>
-                    <small>　{new Date(e.time).toLocaleString()}</small>
-                    <pre>{e.message}</pre>
-                  </article>
-                ))}
+              {tab === '过程' && (
+                <ProcessLog view={view} rules={() => setTab('规则')} evidence={() => openData('未纳入')} />
+              )}
             </div>
           </aside>
         </div>

@@ -15,7 +15,7 @@ import type {
   StatsReceipt,
   VersionRecord,
 } from '../shared/types.js';
-import { digest, PLUGIN_VERSION, readArchive, renderSavedSvg, renderSpec } from './archive.js';
+import { digest, PLUGIN_NAME, PLUGIN_VERSION, readArchive, renderSavedSvg, renderSpec } from './archive.js';
 import type { GuardResult } from './guard.js';
 import { projectDir, ROUTE_PREFIX, ensureDir } from './paths.js';
 
@@ -54,7 +54,7 @@ export async function writeExport(input: ExportWriteInput): Promise<ExportResult
 
   const manifest = {
     schemaVersion: 1,
-    plugin: { name: 'dsh-figure-workbench', version: PLUGIN_VERSION },
+    plugin: { name: PLUGIN_NAME, version: PLUGIN_VERSION },
     reproduction: { status: frozen ? 'archived' : 'legacy-reconstructed', archiveSha256: version.archive?.sha256 ?? null,
       rendererVersion: version.archive?.rendererVersion ?? PLUGIN_VERSION, receiptId: receipt.id },
     generatedAt: new Date().toISOString(),

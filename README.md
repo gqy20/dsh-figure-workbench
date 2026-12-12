@@ -12,7 +12,7 @@ DeepSeek Harness 的独立前端插件。左侧面板「交互改图」打开完
 
 要求：DeepSeek Harness 桌面版（本插件在 58043 Web 运行时验证构建）、[uv](https://docs.astral.sh/uv/)、本机 Python 3.10+（由 `uv run` 调用）。
 
-在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，选择 npm 官方源，输入 `dsh-figure-workbench` 并启用。
+在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，选择 npm 官方源，输入 `@gqy20/dsh-figure-workbench` 并启用。
 
 从 [GitHub Releases](https://github.com/gqy20/dsh-figure-workbench/releases/latest) 下载附件中的 `.tgz`，在 DSH 桌面端「插件 → 添加插件」填入文件的本地绝对路径并启用。首次使用可选择内置第九课数据。
 
@@ -29,7 +29,7 @@ pnpm run build
 pnpm pack
 ```
 
-把生成的 `dsh-figure-workbench-<版本>.tgz` 交给插件管理器安装。包内包含 `index.js`、`client.js`、`host/`、`shared/`、`python/`、`src/shared/figure.ts`、`locale/`、`icon.svg`、`docs/`、`README.md`、`examples/`、`projects/`。
+把生成的 `gqy20-dsh-figure-workbench-<版本>.tgz` 交给插件管理器安装。包内包含 `index.js`、`client.js`、`host/`、`shared/`、`python/`、`src/shared/figure.ts`、`locale/`、`icon.svg`、`docs/`、`README.md`、`examples/`、`projects/`。
 
 ## 使用
 

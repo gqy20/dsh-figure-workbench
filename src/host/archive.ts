@@ -6,6 +6,7 @@ import { layoutFigure, renderFigureSvg } from '../shared/figure.js';
 import type { Project, ProjectDefinitions, StatsReceipt, VersionRecord } from '../shared/types.js';
 import { ensureDir, PACKAGE_ROOT, projectDir } from './paths.js';
 
+export const PLUGIN_NAME = pkg.name;
 export const PLUGIN_VERSION = pkg.version;
 export const digest = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
 
@@ -56,7 +57,7 @@ export function renderSpec(project: Project, version: VersionRecord, receipt: St
     subtitle: `版本 ${version.id} · ${kindLabel(version.kind)} · 纳入 ${version.sampleIds.length} 个样本 · ${excludedLabel}`,
     footnote: `原表 ${project.dataset.name} · SHA-256 ${project.dataset.sha256.slice(0, 20)}… · 回执 ${receipt.id} · 统计脚本 ${receipt.scriptVersion}`,
     meta: {
-      plugin: 'dsh-figure-workbench',
+      plugin: PLUGIN_NAME,
       pluginVersion: PLUGIN_VERSION,
       projectId: project.id,
       versionId: version.id,

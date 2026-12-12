@@ -36,7 +36,7 @@ test('the client artifact is wrapped for window.__ModuleLoader__ and registers b
   };
   await import('../client.js?entry-test');
   assert.ok(loaded !== undefined, 'loader entry');
-  assert.equal(loaded.id, 'dsh-figure-workbench');
+  assert.equal(loaded.id, '@gqy20/dsh-figure-workbench');
   assert.equal(typeof loaded.factory, 'function');
 
   const ReactStub = {

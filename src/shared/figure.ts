@@ -13,7 +13,6 @@ import type {
   PrimaryComparison,
   SampleRow,
   DiffLine,
-  ProjectDefinitions,
   ProjectRequirements,
   EvidenceRecord,
 } from './types.js';
@@ -438,7 +437,7 @@ export function layoutFigure(input: LayoutInput): FigureLayout {
     marginal === null
       ? 28
       : Math.min(360, 36 + groupCount * marginalPanelWidth + (groupCount - 1) * marginalGap);
-  const margin = { left: 64, right: marginalWidth, top: marginal === null ? 104 : 124, bottom: 64 };
+  const margin = { left: 64, right: marginalWidth, top: marginal === null ? 72 : 94, bottom: 56 };
   const plot = {
     x: margin.left,
     y: margin.top,
@@ -602,7 +601,7 @@ export function layoutFigure(input: LayoutInput): FigureLayout {
   };
 }
 
-function esc(text: string): string {
+export function esc(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -652,10 +651,10 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
   parts.push(`<rect width="${layout.width}" height="${layout.height}" fill="${SURFACE}"/>`);
 
   parts.push(
-    `<text x="32" y="32" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="600" fill="${INK}">${esc(truncate(options.title, 88))}</text>`,
+    `<text x="32" y="32" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="600" fill="${INK}">${esc(truncate(options.title, Math.floor(layout.width / 36)))}</text>`,
   );
   parts.push(
-    `<text x="32" y="52" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="${SECONDARY}">${esc(truncate(options.subtitle, 120))}</text>`,
+    `<text x="32" y="52" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13" fill="${SECONDARY}">${esc(truncate(options.subtitle, Math.floor(layout.width / 20)))}</text>`,
   );
 
   const headline = layout.headline;
@@ -664,25 +663,8 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
       ? '未配置主要比较'
       : `${headline.comparison}  p = ${headline.p}${headline.note === null ? '' : `（${headline.note}）`}`;
   parts.push(
-    `<text x="${layout.width - 32}" y="32" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="600" fill="${INK}">${esc(headlineText)}</text>`,
+    `<text x="${layout.width - 32}" y="32" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="600" fill="${INK}">${esc(headlineText)}</text>`,
   );
-  parts.push(
-    `<text x="${layout.width - 32}" y="52" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11" fill="${SECONDARY}">${esc(headline.n)}</text>`,
-  );
-
-  // Legend row above the plot.
-  const legendY = 78;
-  const legendWidth = layout.plot.width / Math.max(1, layout.groups.length);
-  layout.groups.forEach((group, index) => {
-    const x = layout.plot.x + index * legendWidth;
-    parts.push(`<g data-legend-group="${esc(group.group)}">`);
-    parts.push(markerMarkup({ sampleId: `legend-${group.group}`, group: group.group, value: 0, x, y: legendY - 4, color: group.color, shape: group.shape, excluded: false }));
-    parts.push(
-      `<text x="${x + 12}" y="${legendY}" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="${INK}">${esc(truncate(group.group, Math.max(4, Math.floor(legendWidth / 12))))} <tspan fill="${SECONDARY}">n=${group.n}</tspan></text>`,
-    );
-    parts.push(`</g>`);
-  });
-
   // Plot frame and grid.
   parts.push(
     `<rect x="${layout.plot.x}" y="${layout.plot.y}" width="${layout.plot.width}" height="${layout.plot.height}" fill="${SURFACE}" stroke="${GRID}"/>`,
@@ -692,7 +674,7 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
       `<line x1="${layout.plot.x}" y1="${tick.y.toFixed(2)}" x2="${(layout.plot.x + layout.plot.width).toFixed(2)}" y2="${tick.y.toFixed(2)}" stroke="${GRID}" stroke-width="1"/>`,
     );
     parts.push(
-      `<text x="${layout.plot.x - 10}" y="${(tick.y + 3.5).toFixed(2)}" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="10.5" fill="${SECONDARY}">${esc(tick.label)}</text>`,
+      `<text x="${layout.plot.x - 10}" y="${(tick.y + 3.5).toFixed(2)}" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="${SECONDARY}">${esc(tick.label)}</text>`,
     );
   }
   parts.push(
@@ -702,10 +684,10 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
   const slotWidth = layout.plot.width / Math.max(1, layout.groups.length);
   layout.groups.forEach((group) => {
     parts.push(
-      `<text x="${group.center.toFixed(2)}" y="${(layout.plot.y + layout.plot.height + 22).toFixed(2)}" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="12" fill="${INK}">${esc(truncate(group.group, Math.max(3, Math.floor(slotWidth / 10))))}</text>`,
+      `<text x="${group.center.toFixed(2)}" y="${(layout.plot.y + layout.plot.height + 22).toFixed(2)}" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600" fill="${group.color}">${esc(truncate(group.group, Math.max(3, Math.floor(slotWidth / 10))))}</text>`,
     );
     parts.push(
-      `<text x="${group.center.toFixed(2)}" y="${(layout.plot.y + layout.plot.height + 38).toFixed(2)}" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="${SECONDARY}">n=${group.n}</text>`,
+      `<text x="${group.center.toFixed(2)}" y="${(layout.plot.y + layout.plot.height + 38).toFixed(2)}" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="${SECONDARY}">n=${group.n}</text>`,
     );
   });
 
@@ -716,7 +698,7 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
       );
     }
     parts.push(
-      `<text x="${label.x.toFixed(2)}" y="${label.y.toFixed(2)}" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11" fill="${INK}" stroke="${SURFACE}" stroke-width="3" paint-order="stroke">${esc(label.text)}</text>`,
+      `<text x="${label.x.toFixed(2)}" y="${label.y.toFixed(2)}" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13" fill="${INK}" stroke="${SURFACE}" stroke-width="3" paint-order="stroke" data-annotation="${esc(label.sampleId)}">${esc(label.text)}</text>`,
     );
   }
 
@@ -729,7 +711,7 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
     const box = layout.marginal;
     const marginalTitle = box.show === 'density' ? '边际分布（按组 · 密度）' : '边际分布（按组 · 计数）';
     parts.push(
-      `<text x="${box.x + box.width / 2}" y="${(box.y - 24).toFixed(2)}" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10" fill="${SECONDARY}">${esc(marginalTitle)}</text>`,
+      `<text x="${box.x + box.width / 2}" y="${(box.y - 24).toFixed(2)}" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="12" fill="${SECONDARY}">${esc(marginalTitle)}</text>`,
     );
     for (const panel of box.groups) {
       parts.push(
@@ -748,7 +730,7 @@ export function renderFigureSvg(options: RenderFigureOptions): string {
 
   if (options.footnote !== undefined && options.footnote.length > 0) {
     parts.push(
-      `<text x="32" y="${layout.height - 16}" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10" fill="${SECONDARY}">${esc(truncate(options.footnote, 150))}</text>`,
+      `<text x="32" y="${layout.height - 16}" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="12" fill="${SECONDARY}">${esc(truncate(options.footnote, 150))}</text>`,
     );
   }
   parts.push('</svg>');
@@ -779,11 +761,4 @@ export function evidenceProblems(
     }
   }
   return problems;
-}
-
-/** The rule values in force at one moment; copied into every run-log entry. */
-export function rulesSnapshot(definitions: ProjectDefinitions): Record<string, string> {
-  const snapshot: Record<string, string> = {};
-  for (const rule of definitions.rules) snapshot[rule.id] = rule.value;
-  return snapshot;
 }

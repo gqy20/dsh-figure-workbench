@@ -1,37 +1,42 @@
+import { SelectionHint, type SessionProps } from './FigureLink';
 import * as React from 'react';
 import { DICTIONARIES, NS, createTranslate } from './i18n';
-import type { LocaleLike, Translate } from './i18n';
+import type { LocaleLike } from './i18n';
 import { PanelIcon } from './components/PanelIcon';
-import { WorkbenchPanel } from './pages/WorkbenchPanel';
+import { ResearchPanel } from './pages/ResearchPanel';
 
-/** Sidebar entry id and the `main` slot key; they must be the same value. */
 const PANEL_ID = 'dsh-figure-workbench';
 
-interface SlotsService {
-  inject(key: string, register: () => unknown): () => void;
-  register(options: Record<string, unknown>, component: React.ComponentType<Record<string, unknown>>): unknown;
+interface Binding {
+  ctx: unknown;
+  session: {
+    getSnapshot(): { running: boolean };
+    subscribe(listener: () => void): () => void;
+  };
 }
-
 interface PluginContext {
-  readonly slots: SlotsService;
+  sidebarRightTabs: { register(def: Record<string, unknown>): () => void };
+  sidebarRight: { openTabIn(id: string, kind: string): void };
+  sessions: { binding(id: string): Binding | undefined };
+  slots: {
+    inject(key: string, register: () => unknown): () => void;
+    register<P>(options: Record<string, unknown>, component: React.ComponentType<P>): unknown;
+  };
   readonly locale: LocaleLike;
-  effect?(execute: () => void | (() => void), label?: string): unknown;
+  effect(execute: () => void | (() => void), label: string): void;
 }
 
-/** Client services this plugin needs before it activates. */
-export const inject = ['slots', 'locale'];
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'sessions', 'conversation'];
 
 export function apply(ctx: PluginContext): void {
-  const track = (execute: () => void | (() => void), label: string): void => {
-    if (typeof ctx.effect === 'function') {
-      ctx.effect(execute, label);
-      return;
-    }
-    execute();
-  };
+  const slot = <P,>(name: string, options: Record<string, unknown>, component: React.ComponentType<P>) =>
+    ctx.effect(
+      () => ctx.slots.inject(name, () => ctx.slots.register({ name, locale: NS, ...options }, component)),
+      'figure: ' + name,
+    );
 
   for (const language of ['zh', 'en'] as const) {
-    track(() => {
+    ctx.effect(() => {
       let dispose: unknown;
       try {
         dispose = ctx.locale?.register?.(NS, language, DICTIONARIES[language]);
@@ -42,32 +47,77 @@ export function apply(ctx: PluginContext): void {
     }, `dsh-figure-workbench: ${language} dictionary`);
   }
 
-  const t: Translate = createTranslate(ctx.locale);
+  const t = createTranslate(ctx.locale);
 
-  // Sidebar glyph: the built-in global panel list owns the row and click.
-  ctx.slots.inject('sidebar.panellist', () =>
-    ctx.slots.register(
-      {
-        name: 'sidebar.panellist',
-        id: PANEL_ID,
-        order: 42,
-        locale: NS,
-        label: () => t('panel.label'),
-      },
-      PanelIcon as unknown as React.ComponentType<Record<string, unknown>>,
-    ),
+  const title = () => t('panel.label');
+  const id = '@gqy20/dsh-figure-workbench';
+  ctx.effect(
+    () =>
+      ctx.sidebarRightTabs.register({
+        id,
+        kind: PANEL_ID,
+        title,
+        keepMounted: true,
+        guide: [
+          { id: 'open', order: 30, title, description: () => '导入数据、查看图形与来源', icon: PanelIcon },
+        ],
+      }),
+    'figure: native tab',
   );
+  const panel = (sessionId: string) => ({
+    sessionId,
+    onIdle(listener: () => void) {
+      const session = ctx.sessions.binding(sessionId)?.session;
+      if (!session) return;
+      let running = session.getSnapshot().running;
+      if (!running) listener();
+      return session.subscribe(() => {
+        const next = session.getSnapshot().running;
+        if (running && !next) listener();
+        running = next;
+      });
+    },
+  });
+  function Canvas(props: SessionProps) {
+    return (
+      <div className="fw-shell">
+        <style>{`
+        .fw-shell {height:100%;display:flex;flex-direction:column;background:white;color:#202329;min-width:0}
+        .fw-shell>section {flex:1;min-height:0;min-width:0}
+      `}</style>
 
-  // Main workspace: the same id selects this keyed `main` entry.
-  ctx.slots.inject('main', () =>
-    ctx.slots.register(
-      {
-        name: 'main',
-        key: PANEL_ID,
-        locale: NS,
-        inject: () => ({ t }),
-      },
-      WorkbenchPanel as unknown as React.ComponentType<Record<string, unknown>>,
+        <ResearchPanel {...props} t={t} />
+      </div>
+    );
+  }
+  slot('sidebar.right.pane.tab', { key: id, inject: panel }, (props: SessionProps) => (
+    <Canvas key={props.sessionId} {...props} />
+  ));
+  slot('conversation.input.left', { id, inject: (sessionId: string) => ({ sessionId }) }, SelectionHint);
+  const openTab = (sessionId: string) => ({ open: () => ctx.sidebarRight.openTabIn(sessionId, PANEL_ID) });
+  slot(
+    'conversation.session.header.actions',
+    { id, inject: openTab },
+    ({ open }: ReturnType<typeof openTab>) => (
+      <button
+        type="button"
+        title={title()}
+        aria-label={title()}
+        onClick={open}
+        style={{
+          display: 'grid',
+          placeItems: 'center',
+          width: 32,
+          height: 32,
+          padding: 0,
+          border: 0,
+          background: 'transparent',
+          color: 'inherit',
+          cursor: 'pointer',
+        }}
+      >
+        <PanelIcon />
+      </button>
     ),
   );
 }

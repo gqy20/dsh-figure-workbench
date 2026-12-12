@@ -16,17 +16,11 @@ export function executable(name: string) {
     }
   }
 }
-export function localPython(): string[] | undefined {
-  for (const name of process.platform === 'win32' ? ['python', 'python3', 'py'] : ['python3', 'python']) {
-    const file = executable(name);
-    if (file) return [file, ...(name === 'py' ? ['-3'] : []), '-I', '-S', '-X', 'utf8'];
-  }
-}
 export function capabilities() {
   const uv = !!executable('uv');
   return {
     uv,
     full: uv && process.platform === 'win32',
-    stats: uv || !!process.env.FIGURE_WORKBENCH_PYTHON_CMD || !!localPython(),
+    stats: uv,
   };
 }

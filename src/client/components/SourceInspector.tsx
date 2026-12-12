@@ -93,45 +93,79 @@ function Fields({ items }: { items: [string, string | number][] }) {
 }
 
 type Focus = { record?: number; focusRow: (id: number) => void; locate: () => void };
+function SourceLocation({ chosen, view, record }: { chosen: Point; view: View; record?: number }) {
+  const current = Math.max(0, chosen.records.indexOf(record ?? 0));
+  const row = view.output!.rows[chosen.records[current] - 1];
+  return <SourceName name={view.project!.files[row.file].name} sheet={row.sheet} row={row.row} />;
+}
+function CleanedFields({ row }: { row: RecordRow }) {
+  const changes = Object.entries(row.cleaned ?? {}).filter(
+    ([k, value]) => String(value ?? '') !== row.raw[k],
+  );
+  return (
+    <>
+      {changes.length > 0 && (
+        <div className="fw-clean-diff">
+          <div className="fw-row fw-section-heading">
+            <h3>清洗后</h3>
+          </div>
+          <Fields items={changes.map(([k, value]) => [k, String(value ?? '—')])} />
+        </div>
+      )}
+    </>
+  );
+}
 function SourceRecord({ view, chosen, record, focusRow, locate }: { view: View; chosen: Point } & Focus) {
   const current = Math.max(0, chosen.records.indexOf(record ?? 0));
   const row = view.output!.rows[chosen.records[current] - 1];
   const plan = view.version!.plan;
   const multi = chosen.records.length > 1;
+  const stats = view.output?.receipt?.groupStats[chosen.series];
   return (
     <>
-      <div className="fw-row fw-section-heading">
-        <h3>原始记录</h3>
-        {multi ? (
-          <Stepper
-            label="来源"
-            count={chosen.records.length}
-            index={current}
-            go={(i) => focusRow(chosen.records[i])}
+      <div className="fw-source-grid">
+        <section className="fw-record">
+          <div className="fw-row fw-section-heading">
+            <h3>原始记录</h3>
+            <button className="fw-link" onClick={locate}>
+              定位原表
+            </button>
+          </div>
+
+          {multi && (
+            <Stepper
+              label="来源"
+              count={chosen.records.length}
+              index={current}
+              go={(i) => focusRow(chosen.records[i])}
+            />
+          )}
+          <Fields items={Object.entries(row.raw)} />
+        </section>
+        <section>
+          <CleanedFields row={row} />
+          <div className="fw-row fw-section-heading">
+            <h3>{stats ? chosen.series + ' 组参照' : '绘图值'}</h3>
+          </div>
+          <Fields
+            items={
+              stats
+                ? [
+                    ['纳入样本', stats.n],
+                    ['组均值', stats.mean ?? '—'],
+                    ['与均值之差', stats.mean == null ? '—' : Number((chosen.y - stats.mean).toPrecision(5))],
+                  ]
+                : [
+                    ...(chosen.series && chosen.series !== chosen.x
+                      ? [['系列', chosen.series] as [string, string]]
+                      : []),
+                    [plan.xlabel || '横坐标', chosen.x],
+                    [plan.kind === 'heatmap' ? '色阶值' : plan.ylabel || '纵坐标', chosen.y],
+                  ]
+            }
           />
-        ) : (
-          <button className="fw-link" onClick={locate}>
-            定位原表 #{row.id}
-          </button>
-        )}
+        </section>
       </div>
-      <section className="fw-record">
-        <SourceName name={view.project!.files[row.file].name} sheet={row.sheet} row={row.row} />
-        <Fields items={Object.entries(row.raw)} />
-      </section>
-      {multi && (
-        <button className="fw-link" onClick={locate}>
-          定位原表 #{row.id}
-        </button>
-      )}
-      <h3>绘图值</h3>
-      <Fields
-        items={[
-          ...(chosen.series ? [['系列', chosen.series] as [string, string]] : []),
-          [plan.xlabel || '横坐标', chosen.x],
-          [plan.kind === 'heatmap' ? '色阶值' : plan.ylabel || '纵坐标', chosen.y],
-        ]}
-      />
       {(plan.reduce || view.output?.grouped) && (
         <>
           <h3>聚合计算</h3>
@@ -158,6 +192,7 @@ export function UnmatchedRecords({ view, ids }: { view: View; ids: number[] }) {
       <section className="fw-record">
         <SourceName name={view.project!.files[row.file].name} sheet={row.sheet} row={row.row} />
         <Fields items={Object.entries(row.raw)} />
+        <CleanedFields row={row} />
       </section>
       <p className="fw-omitted">{reason || '当前版本没有对应的图形对象。'}</p>
     </>
@@ -181,7 +216,8 @@ export function SourceInspector({
   return (
     <>
       <div className="fw-row fw-object-line">
-        <span>图形对象</span>
+        {chosen && <SourceLocation chosen={chosen} view={view} record={focus.record} />}
+        {!chosen && <span>浏览图中数据</span>}
         <Stepper label="图形对象" count={points.length} index={index} go={(i) => select(points[i].id)} />
       </div>
       {chosen ? (
@@ -197,12 +233,19 @@ export function SourceInspector({
   );
 }
 
-type LinkProps = { mapped?: boolean; marked?: Set<number>; jump?: (id: number) => void; target?: number };
+type LinkProps = {
+  cleaned?: boolean;
+  mapped?: boolean;
+  marked?: Set<number>;
+  jump?: (id: number) => void;
+  target?: number;
+};
 export function RecordTable({
   rows,
   view,
   reason,
   mapped,
+  cleaned,
   marked,
   jump,
   target,
@@ -215,7 +258,9 @@ export function RecordTable({
   React.useLayoutEffect(() => {
     anchor.current?.scrollIntoView({ block: 'nearest' });
   }, [target]);
-  const columns = mapped ? [] : [...new Set(rows.flatMap((row) => Object.keys(row.raw)))];
+  const columns = mapped
+    ? []
+    : [...new Set(rows.flatMap((row) => Object.keys(cleaned ? row.cleaned ?? {} : row.raw)))];
   const sources = view.project!.files;
   return (
     <div
@@ -264,9 +309,21 @@ export function RecordTable({
                 {sources.length > 1 && sources[row.file].name + ' '}
                 {row.sheet && row.sheet + ' · '}第 {row.row} 条
               </td>
-              {columns.map((key) => (
-                <td key={key}>{!Object.hasOwn(row.raw, key) ? '—' : row.raw[key] || '（空）'}</td>
-              ))}
+              {columns.map((key) =>
+                cleaned ? (
+                  <td
+                    key={key}
+                    className={String(row.cleaned?.[key] ?? '') !== row.raw[key] ? 'fw-changed' : ''}
+                    title={
+                      Object.hasOwn(row.raw, key) ? '原始值 · ' + (row.raw[key] || '（空）') : '新增字段'
+                    }
+                  >
+                    {String(row.cleaned?.[key] ?? '—')}
+                  </td>
+                ) : (
+                  <td key={key}>{!Object.hasOwn(row.raw, key) ? '—' : row.raw[key] || '（空）'}</td>
+                ),
+              )}
               {mapped &&
                 (row.mapped ? (
                   <>

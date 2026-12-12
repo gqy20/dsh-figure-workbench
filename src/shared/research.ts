@@ -1,3 +1,17 @@
+import { layoutFigure, normalizeFigure, PALETTE } from './figure.js';
+import type { ColumnMapping, EvidenceRecord, FigureSpec, StatsReceipt } from './types.js';
+export interface WelchTask {
+  mapping: ColumnMapping;
+  primaryPair?: [string, string] | null;
+  groupOrder?: string[];
+  appearance?: Partial<Omit<FigureSpec, 'exclude' | 'schemaVersion'>>;
+}
+export interface StudyConfig {
+  task: WelchTask;
+  evidence: EvidenceRecord[];
+  colors?: string[];
+  requirements?: { evidenceFields: string[]; minEvidenceChars: number };
+}
 export interface ProjectEnvironment {
   python: string;
   uv: string;
@@ -8,20 +22,24 @@ export interface ProjectEnvironment {
   lock: string;
 }
 export interface Plan {
+  clean?: string;
+  welch?: WelchTask;
+  labels?: { records: number[]; text: string }[];
   mode?: 'light' | 'full';
   dependencies?: string[];
   script?: string;
   title: string;
-  kind: 'line' | 'scatter' | 'bar' | 'heatmap';
+  kind: 'table' | 'line' | 'scatter' | 'bar' | 'heatmap';
   xlabel: string;
   ylabel: string;
   map: string;
   reduce: string;
   analysis?: string;
   colors?: string[];
-  exclusions?: { records: number[]; reason: string }[];
+  exclusions?: { records: number[]; reason: string; samples?: string[] }[];
 }
 export interface Policy {
+  study?: StudyConfig;
   instructions: string;
   rules?: string;
   check: string;
@@ -37,6 +55,7 @@ export interface RecordRow {
   sheet: string;
   row: number;
   raw: Record<string, string>;
+  cleaned?: Record<string, string | number | boolean | null>;
   mapped?: { x: number | string; y: number; series: string };
 }
 export interface Profile {
@@ -46,7 +65,7 @@ export interface Profile {
   count: number;
   missing: Record<string, number>;
 }
-// Percentages relative to the SVG viewBox. Old versions may only have anchors.
+// Percentages relative to the SVG viewBox. Point markers have anchors and area marks have bounds.
 export type Bounds = [number, number, number, number];
 export type Caption = 'title' | 'xlabel' | 'ylabel';
 export interface Region {
@@ -65,6 +84,7 @@ export interface Point {
   top: number;
 }
 export interface Output {
+  receipt?: StatsReceipt;
   runtime?: { engine?: string; monty?: string; renderer?: string; python?: string };
   environment?: ProjectEnvironment;
   grouped?: boolean;
@@ -77,8 +97,19 @@ export interface Output {
   dropped: { id: number; reason: string }[];
   verdict: true | string;
 }
+export interface Validation {
+  stages: { table: string; analysis?: string; plot?: string };
+  fields: string[];
+  changes: string[];
+  annotations: { target: string; text: string }[];
+  sameData?: boolean;
+  sameStatistics?: boolean;
+  recipe?: { project: string; version: string; hash: string };
+}
 export interface Revision {
-  portable?: boolean;
+  validation: Validation;
+  evidenceMapping?: ColumnMapping;
+  requiredEvidence: string[];
   id: string;
   parent: string;
   plan: Plan;
@@ -91,6 +122,7 @@ export interface Revision {
   author: string;
 }
 export interface Research {
+  schemaVersion: 2;
   id: string;
   name: string;
   files: Source[];
@@ -105,6 +137,7 @@ export interface Journal {
   version: string;
 }
 export interface View {
+  evidence?: EvidenceRecord[];
   capabilities?: { uv: boolean; full: boolean; stats: boolean };
   projects: { id: string; name: string }[];
   project?: Research;
@@ -115,7 +148,6 @@ export interface View {
   projectDraft?: Plan;
   proposal?: string;
   log: Journal[];
-  agent: string;
   note?: string;
   path?: string;
 }
@@ -123,12 +155,14 @@ export const defaultPolicy: Policy = {
   instructions:
     '原始文件只读。明确单位和缺失值处理方式。不得根据结果选择性删除观测。正式导出前逐项审核被排除的记录。',
   rules: '统一量纲后才可合并。请写清横轴与纵轴含义，保留所有缺失记录的原始位置和排除原因。',
-  check: 'True if points else "缺少可核对的图形对象"',
+  check: 'True if points or plan["kind"] == "table" else "缺少可核对的图形对象"',
 };
-export function initialPlan(profile: Profile): Plan {
+export function initialPlan(profile: Profile, numericField?: string): Plan {
   const fields = profile.columns;
   const y =
-    fields.find((c) => /^(value|数值|温度|temperature|measurement)$/i.test(c)) ?? fields[fields.length - 1];
+    numericField ??
+    fields.find((c) => /^(value|数值|温度|temperature|measurement)$/i.test(c)) ??
+    fields[fields.length - 1];
   const series = fields.find((c) => /^(group|分组|组别|treatment|组)$/i.test(c));
   const x = fields.find((c) => /^(time|时间|date|日期|day|x)$/i.test(c));
   const get = (k: string) => 'row.get(' + JSON.stringify(k) + ', "").strip()';
@@ -154,4 +188,58 @@ export function initialPlan(profile: Profile): Plan {
       'result',
     ].join('\n'),
   };
+}
+
+export function welchPlan(task: WelchTask, colors?: string[]): Plan {
+  const m = task.mapping;
+  const read = (key: string) => 'row.get(' + JSON.stringify(key) + ', "").strip()';
+  return {
+    welch: task,
+    kind: 'scatter',
+    title: m.value === 'value' ? '各组测量值分布' : m.value + '的分组分布',
+    xlabel: m.group,
+    ylabel: m.value,
+    colors,
+    reduce: '',
+    map: [
+      'sample = ' + read(m.sampleId),
+      'group = ' + read(m.group),
+      'value = ' + read(m.value),
+      'if not sample or not group or not value:',
+      '    result = {"drop":"编号、分组或数值缺失"}',
+      'else:',
+      '    try:',
+      '        result = {"x":group, "y":float(value), "series":group}',
+      '    except ValueError:',
+      '        result = {"drop":"非数值"}',
+      'result',
+    ].join('\n'),
+  };
+}
+export function evidenceIds(plan: Plan) {
+  return [...new Set(plan.exclusions?.flatMap((step) => step.samples ?? []))];
+}
+
+export function welchLayout(plan: Plan, receipt: StatsReceipt) {
+  const task = plan.welch!,
+    groups = receipt.groupOrder,
+    exclude = receipt.excluded;
+  const figure = normalizeFigure({ ...task.appearance, exclude }, groups);
+  const palette = plan.colors?.length ? plan.colors : PALETTE;
+  const groupColors = Object.fromEntries(groups.map((g, i) => [g, palette[i % palette.length]]));
+  const config = {
+    width: Math.max(660, groups.length * 88 + 100),
+    height: 400,
+    samples: receipt.samples,
+    exclude,
+    groupOrder: groups,
+    groupColors,
+    figure,
+    groupStats: receipt.groupStats,
+    primary: receipt.primary,
+  };
+  const layout = layoutFigure(config);
+  const options = { title: plan.title, subtitle: [plan.xlabel, plan.ylabel].join(' · ') };
+
+  return { config, layout, options };
 }

@@ -2,7 +2,7 @@
   "name": "@gqy20/dsh-figure-workbench",
   "version": "0.3.0",
   "type": "module",
-  "description": "Traceable research figures with scoped DSH agents, isolated Python transforms, project rules and guarded exports.",
+  "description": "Traceable research figures with native DSH sessions, isolated Python transforms, project rules and guarded exports.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -13,14 +13,17 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "AGENTS.md",
-    "definitions.json",
-    "host",
-    "shared",
-    "python",
+    "host/host.mjs",
+    "shared/figure.mjs",
+    "scripts/replay.mjs",
+    "python/figure_stats.py",
+    "python/research.py",
+    "python/research.py.lock",
+    "python/isolation.py",
+    "python/project_env.py",
+    "python/worker.py",
     "examples",
-    "projects",
-    "src/shared/figure.ts",
+    "projects/*/project.json",
     "locale/*.json",
     "docs",
     "icon.svg",
@@ -37,7 +40,9 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-session-controller"
       ]
     }
   },
@@ -45,19 +50,15 @@
     "build": "tsc --noEmit && node scripts/build.mjs",
     "build:client": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/build.mjs && node --test tests/entry.test.mjs tests/figure.test.mjs tests/guard.test.mjs tests/receipt.test.mjs tests/python-stats.test.mjs tests/workbench.test.mjs tests/research.test.mjs",
+    "test": "node scripts/build.mjs && node --test tests/*.test.mjs",
     "test:python": "node --test tests/python-stats.test.mjs",
     "clean": "node scripts/clean.mjs",
     "pack:check": "pnpm pack --pack-destination .pack"
   },
   "devDependencies": {
-    "@bytecodealliance/preview2-shim": "0.31.1",
-    "@pydantic/monty": "1.7.0",
     "@types/node": "^24.10.1",
     "@types/react": "^19.1.9",
-    "csv-parse": "7.0.3",
     "esbuild": "0.25.12",
-    "highlight.js": "11.11.1",
     "react": "^19.1.1",
     "typescript": "^5.9.2"
   },

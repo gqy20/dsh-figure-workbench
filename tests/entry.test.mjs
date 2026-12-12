@@ -3,11 +3,21 @@ import assert from 'node:assert/strict';
 
 test('root index.js imports the built Host and registers one prefix route', async () => {
   const entry = await import('../index.js');
-  assert.deepEqual(entry.inject, ['webServer', 'agents', 'agentDefaultModel', 'tools']);
+  assert.deepEqual(entry.inject, ['webServer', 'agents', 'tools']);
   assert.equal(typeof entry.apply, 'function');
 
   const routes = [];
   const ctx = {
+    on() {},
+    tools: {
+      guard(check) {
+        assert.equal(check({ name: 'other' }), undefined);
+        assert.match(check({ name: 'figure_workbench' }), /当前会话/);
+      },
+      register(tool) {
+        assert.equal(tool.name, 'figure_workbench');
+      },
+    },
     webServer: {
       register(route) {
         routes.push(route);
@@ -25,7 +35,7 @@ test('root index.js imports the built Host and registers one prefix route', asyn
   assert.equal(typeof routes[0].handler, 'function');
 });
 
-test('the client artifact is wrapped for window.__ModuleLoader__ and registers both slots', async () => {
+test('the client artifact is wrapped for window.__ModuleLoader__ and registers the native figure tab and selection indicator', async () => {
   let loaded;
   globalThis.window = {
     __ModuleLoader__: {
@@ -41,6 +51,7 @@ test('the client artifact is wrapped for window.__ModuleLoader__ and registers b
 
   const ReactStub = {
     createElement: () => null,
+    createContext: () => ({}),
     Fragment: 'fragment',
     useSyncExternalStore: () => undefined,
     useMemo: () => undefined,
@@ -73,13 +84,54 @@ test('the client artifact is wrapped for window.__ModuleLoader__ and registers b
       return () => undefined;
     },
   };
-  moduleExports.apply({ slots, locale });
-  assert.deepEqual(injections, ['sidebar.panellist', 'main']);
-  assert.equal(registrations.length, 2);
-  assert.equal(registrations[0].name, 'sidebar.panellist');
-  assert.equal(registrations[0].id, 'dsh-figure-workbench');
-  assert.equal(registrations[1].name, 'main');
-  assert.equal(registrations[1].key, 'dsh-figure-workbench');
-  assert.equal(typeof registrations[1].inject, 'function');
+  let tab, changed;
+  let running = false;
+  const session = {
+    getSnapshot: () => ({ running }),
+    subscribe(notify) {
+      changed = notify;
+      return () => {
+        changed = undefined;
+      };
+    },
+  };
+  moduleExports.apply({
+    effect: (execute) => execute(),
+    slots,
+    locale,
+    sidebarRightTabs: {
+      register(def) {
+        tab = def;
+        return () => {};
+      },
+    },
+    sessions: {
+      binding(id) {
+        return id === 'a' ? { ctx: id, session } : undefined;
+      },
+    },
+  });
+  assert.equal(tab.kind, 'dsh-figure-workbench');
+  assert.equal(registrations[0].key, tab.id);
+  let refreshes = 0;
+  const release = registrations[0].inject('a').onIdle(() => refreshes++);
+  assert.equal(refreshes, 1);
+  running = true;
+  changed();
+  changed();
+  assert.equal(refreshes, 1);
+  running = false;
+  changed();
+  changed();
+  assert.equal(refreshes, 2);
+  release();
+  assert.equal(changed, undefined);
+  assert.deepEqual(injections, [
+    'sidebar.right.pane.tab',
+    'conversation.input.left',
+    'conversation.session.header.actions',
+  ]);
+  assert.equal(registrations[1].inject('a').sessionId, 'a');
+  assert.equal(registrations.length, 3);
   delete globalThis.window;
 });

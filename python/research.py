@@ -133,7 +133,100 @@ def numeric(value):
     return value
 
 
-def transform(rows, files, plan, check, full=None):
+def cell(value):
+    if value is None:
+        return ""
+    return str(value)
+
+
+def fields(r):
+    return {k: cell(v) for k, v in r.get("cleaned", r["raw"]).items()}
+
+
+def write_stage(base, name, data):
+    text = json.dumps(data, ensure_ascii=False, allow_nan=False)
+    if len(text) > 16_000_000:
+        raise ValueError("中间表过大，请拆分项目")
+    (base / name).write_text(text, encoding="utf-8")
+
+
+def safe_cell(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def prepare_table(base, rows, files, plan, cached):
+    # The runner, never agent code, owns row identity, source position and exclusions.
+    code = plan.get("clean")
+    previous = json.loads((base / "table.json").read_text(encoding="utf-8")) if cached else None
+    table, keys, budget = [], {}, 0
+    with monty.Monty(max_processes=1) as pool:
+        for r in rows:
+            values = r["raw"]
+            if code:
+                try:
+                    values = previous[r["id"] - 1]["values"] if cached else evaluate(pool, code, {
+                        "row": r["raw"], "file": files[r["file"]]["name"],
+                        "sheet": r["sheet"], "index": r["id"]
+                    })
+                    if not isinstance(values, dict) or not 1 <= len(values) <= 256:
+                        raise ValueError("清洗应返回包含字段的字典，不能删除记录")
+                    for k, val in values.items():
+                        if not isinstance(k, str) or not k.strip() or len(k)>200 or k != k.strip():
+                            raise ValueError("列名须为非空文本，不能含首尾空格")
+                        if val is not None and (type(val) not in (str, bool, int, float)
+                             or (type(val)==float and not math.isfinite(val))
+                             or (type(val)==int and abs(val)>2**53-1)):
+                            raise ValueError("清洗字段须为文本、有限数值、布尔或空值，大整数请保留为文本")
+                    budget += len(json.dumps(values, ensure_ascii=False))
+                    if budget>16_000_000:
+                        raise ValueError("清洗表过大")
+                    if table and set(values)!=set(keys):
+                        raise ValueError("清洗结果列不一致，缺失值请用 None 占位")
+                    r["cleaned"] = values
+                except Exception as error:
+                    raise ValueError(f"清洗记录 {r['id']} · {error}") from error
+            keys.update(dict.fromkeys(values))
+            table.append({"id":r["id"], "file":r["file"], "sheet":r["sheet"], "row":r["row"], "values":values})
+    write_stage(base, "table.json", table)
+    if len(keys)*len(rows)>3_000_000:
+        raise ValueError("清洗表过宽，请先统一字段")
+    origin = "_record"
+    while origin in keys:
+        origin = "_" + origin
+    with (base / "clean.csv").open("w", encoding="utf-8-sig", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow([origin, *map(safe_cell,keys)])
+        for item in table:
+            writer.writerow([item["id"], *(safe_cell(item["values"].get(k)) for k in keys)])
+
+
+def verify_rules(rows, plan, check, points, dropped, analysis, statistics=None):
+    with monty.Monty(max_processes=1) as pool:
+        verdict = (
+            evaluate(
+                pool,
+                check,
+                {
+                    "points": points,
+                    "dropped": dropped,
+                    "total": len(rows),
+                    "statistics": statistics or {},
+                    "table": [r.get("cleaned", r["raw"]) for r in rows] if "table" in check else [],
+                    "plan": plan,
+                    "analysis": analysis,
+                },
+            )
+            if check.strip()
+            else True
+        )
+        if verdict is not True and not (isinstance(verdict, str) and verdict.strip()):
+            raise ValueError("导出规则应返回 True 或退回原因字符串")
+        return verdict
+
+
+def transform(rows, files, plan, full=None):
     groups, dropped = {}, []
     grouped = (
         full["grouped"] if full is not None else bool(plan.get("reduce", "").strip())
@@ -156,7 +249,8 @@ def transform(rows, files, plan, check, full=None):
                         pool,
                         plan["map"],
                         {
-                            "row": record["raw"],
+                            "row": fields(record),
+                            "cleaned": record.get("cleaned", {}),
                             "file": files[record["file"]]["name"],
                             "sheet": record["sheet"],
                             "index": record["id"],
@@ -250,27 +344,9 @@ def transform(rows, files, plan, check, full=None):
             ):
                 raise ValueError("统计脚本须返回指标名到数值的字典（最多 100 项）")
             analysis = {k: numeric(v) for k, v in analysis.items()}
-        verdict = (
-            evaluate(
-                pool,
-                check,
-                {
-                    "points": points,
-                    "dropped": dropped,
-                    "total": len(rows),
-                    "plan": plan,
-                    "analysis": analysis,
-                },
-            )
-            if check.strip()
-            else True
-        )
-        if verdict is not True and not (isinstance(verdict, str) and verdict.strip()):
-            raise ValueError("导出规则应返回 True 或退回原因字符串")
         return {
             "points": points,
             "dropped": dropped,
-            "verdict": verdict,
             "analysis": analysis,
         }
 
@@ -285,6 +361,7 @@ def render(base, result, plan):
     matplotlib.rcParams.update(
         {
             "svg.hashsalt": "workbench",
+            "svg.fonttype": "none",
             "text.parse_math": False,
             "axes.unicode_minus": False,
             "font.size": 11,
@@ -373,6 +450,13 @@ def render(base, result, plan):
         if name and kind != "heatmap":
             marker = ["o", "s", "^", "D"][j % 4] if kind != "bar" else "s"
             ax.plot([], [], marker=marker, color=color, linestyle="none", label=name)
+    for i, label in enumerate(plan.get("labels", [])):
+        matches = [p for p in points if p["records"] == label["records"]]
+        if len(matches) != 1:
+            raise ValueError("标注目标与当前数据不匹配，请重新选择")
+        pt = matches[0]
+        artist = ax.annotate(label["text"], pt["pos"], xytext=(0, 9), textcoords="offset points", ha="center")
+        artist.set_gid("annotation-" + str(i))
     legend = ax.legend(frameon=False) if any(series) and kind != "heatmap" else None
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
@@ -418,6 +502,20 @@ def render(base, result, plan):
 
 def main(base, mode):
     req = json.loads((base / "request.json").read_text(encoding="utf-8"))
+    if mode == "check":
+        # Welch rules must see the actual final groups and primary comparison.
+        result = json.loads((base / "result.json").read_text(encoding="utf-8"))
+        report = json.loads((base / "statistics.json").read_text(encoding="utf-8"))
+        statistics = {key: report[key] for key in ("groups", "primary", "pairs", "effective")}
+        primary = statistics["primary"]
+        if primary and primary.get("p") is not None:
+            result["analysis"][primary["key"] + " · p"] = primary["p"]
+        verdict = verify_rules(
+            result["rows"], req["plan"], req["check"], result["points"],
+            result["dropped"], result["analysis"], statistics,
+        )
+        print(json.dumps(verdict))
+        return
     rows, profiles = source_rows(base, req["files"])
     result = {"rows": rows, "profiles": profiles}
     if mode != "inspect":
@@ -429,6 +527,8 @@ def main(base, mode):
             **{n: version(n) for n in ("matplotlib", "openpyxl", "pydantic-monty")},
         }
         plan = req["plan"]
+        reuse = "--workdir" in sys.argv
+        prepare_table(base, rows, req["files"], plan, reuse and (base / "table.json").exists())
         full = None
         if plan.get("mode") == "full":
             from project_env import run_full
@@ -437,7 +537,7 @@ def main(base, mode):
                 i for step in plan.get("exclusions", []) for i in step["records"]
             }
             inputs = [
-                {**r, "file": req["files"][r["file"]]["name"]}
+                {**r, "raw":fields(r), "file": req["files"][r["file"]]["name"]}
                 for r in rows
                 if r["id"] not in excluded
             ]
@@ -445,23 +545,30 @@ def main(base, mode):
                 raise ValueError("项目脚本与运行计划不一致")
             full, result["environment"] = run_full(base, inputs)
             result["grouped"] = full["grouped"]
-        result.update(transform(rows, req["files"], plan, req["check"], full))
-        render(base, result, req["plan"])
-        with (base / "clean.csv").open("w", encoding="utf-8-sig", newline="") as out:
-            writer = csv.writer(out)
-            writer.writerow(["record", "x", "y", "series"])
-            for r in rows:
-                if "mapped" in r:
-                    values = [
-                        (
-                            "'" + v
-                            if isinstance(v, str)
-                            and v.lstrip().startswith(("=", "+", "-", "@"))
-                            else v
-                        )
-                        for v in r["mapped"].values()
-                    ]
-                    writer.writerow([r["id"], *values])
+        if plan["kind"] == "table":
+            excluded = {i:step["reason"] for step in plan.get("exclusions",[]) for i in step["records"]}
+            data = {"points":[], "analysis":{}, "dropped":[{"id":i, "reason":reason} for i,reason in excluded.items()]}
+        elif reuse and (base / "analysis.json").exists():
+            stage = json.loads((base / "analysis.json").read_text(encoding="utf-8"))
+            data = stage["result"]
+            for r,mapped in zip(rows, stage["mapped"], strict=True):
+                if mapped is not None:
+                    r["mapped"] = mapped
+        else:
+            data = transform(rows, req["files"], plan, full)
+        write_stage(base, "analysis.json", {"result":data, "mapped":[r.get("mapped") for r in rows]})
+        result.update(data)
+        result["verdict"] = None if plan.get("welch") else verify_rules(rows, plan, req["check"], **data)
+        if plan["kind"] != "table" and not plan.get("welch"):
+            render(base, result, plan)
+        if plan.get("welch"):
+            mapping=plan["welch"]["mapping"]
+            with (base / "welch.csv").open("w", encoding="utf-8", newline="") as stream:
+                writer=csv.writer(stream, lineterminator="\n", quoting=csv.QUOTE_ALL)
+                writer.writerow(["sample_id","group","value"])
+                for record in rows:
+                    source=fields(record)
+                    writer.writerow([source[mapping[k]] for k in ("sampleId","group","value")])
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
     if len(text) > 16000000:
         raise ValueError("结果过大，请拆分项目")

@@ -10,9 +10,30 @@ const patch = await readFile(join(dir, manifest.dsh.bundle.patch), 'utf8');
 assert.ok(patch.includes('name: ' + JSON.stringify(manifest.name)));
 const host = await import(pathToFileURL(join(dir, manifest.exports['.'])));
 assert.equal(typeof host.apply, 'function');
-for (const name of ["host/portable/portable.mjs","host/portable/nodeWorkerEntry.js","host/portable/component/monty.component.core.wasm","projects/lesson9/project.json", "examples/lesson9.csv", "src/shared/figure.ts", "shared/figure.mjs", "python/figure_stats.py", "python/plot_version.py.lock", "python/research.py", "python/research.py.lock", "python/isolation.py", "python/project_env.py", "python/worker.py", "skills/scientific-plotting/SKILL.md"]) await access(join(dir, name));
+for (const name of [
+  'examples/lesson9.csv',
+  'examples/units.csv',
+  'examples/units-next.csv',
+  'scripts/replay.mjs',
+  'projects/lesson9/project.json',
+  'shared/figure.mjs',
+  'python/figure_stats.py',
+  'python/research.py',
+  'python/research.py.lock',
+  'python/isolation.py',
+  'python/project_env.py',
+  'python/worker.py',
+  'skills/scientific-plotting/SKILL.md',
+])
+  await access(join(dir, name));
 let loaded;
-globalThis.window = { __ModuleLoader__: { load(entry) { loaded = entry; } } };
+globalThis.window = {
+  __ModuleLoader__: {
+    load(entry) {
+      loaded = entry;
+    },
+  },
+};
 await import(pathToFileURL(join(dir, manifest.exports['./client'])));
 assert.equal(loaded.id, manifest.name);
 assert.equal(typeof loaded.factory, 'function');

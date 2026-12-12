@@ -153,7 +153,12 @@ function Overview({ views }: { views: View[] }) {
                 <b>
                   {step.records
                     .slice(0, 4)
-                    .map((id) => views[0].output!.rows[id - 1]?.raw.sample_id || '#' + id)
+                    .map(
+                      (id) =>
+                        views[0].output!.rows[id - 1]?.raw[
+                          views[0].version?.evidenceMapping?.sampleId ?? 'sample_id'
+                        ] || '#' + id,
+                    )
                     .join('、')}
                   {step.records.length > 4 && ' 等 ' + step.records.length + ' 条'}
                 </b>
@@ -197,7 +202,7 @@ export function VersionComparison({
   const [codeId, setCodeId] = React.useState('');
   const views = [current, ...others];
   const available = current
-    .project!.versions.filter((r) => !views.some((d) => d.version!.id === r.id))
+    .project!.versions.filter((r) => r.count && !views.some((d) => d.version!.id === r.id))
     .reverse();
   const focus = views.find((d) => d.version!.id === zoom);
   const code =
@@ -221,7 +226,9 @@ export function VersionComparison({
     const absent = [...refs].filter((r) => !found.has(r));
     const next = new Set(append ? missing : []);
     const remove =
-      append && absent.every((r) => next.has(r)) && matches.every((o) => o.records.some((r) => marked.has(r)));
+      append &&
+      absent.every((r) => next.has(r)) &&
+      matches.every((o) => o.records.some((r) => marked.has(r)));
     for (const row of absent)
       if (remove) next.delete(row);
       else next.add(row);

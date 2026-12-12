@@ -2,12 +2,17 @@ import * as React from 'react';
 import type { Plan, View } from '../../shared/research';
 
 export function planSource(plan: Plan) {
+  const cleaning = plan.clean ? '# 逐行清洗\n' + plan.clean + '\n' : '';
+  if (plan.kind === 'table') return cleaning;
   if (plan.mode === 'full')
-    return [...(plan.dependencies ?? []).map((dep) => '# ' + dep), plan.script].join('\n');
+    return [cleaning, ...(plan.dependencies ?? []).map((dep) => '# ' + dep), plan.script].join('\n');
   return [
-    '# 逐行清洗',
+    cleaning,
+    '# 映射绘图值',
     plan.map,
+    plan.labels?.length && '\n# 标注\n' + JSON.stringify(plan.labels, null, 2),
     plan.reduce && '\n# 分组聚合\n' + plan.reduce,
+    plan.welch && '\n# 双侧 Welch t 检验 · figure_stats.py\n' + JSON.stringify(plan.welch, null, 2),
     plan.analysis && '\n# 汇总分析\n' + plan.analysis,
   ]
     .filter(Boolean)
@@ -20,8 +25,8 @@ export function AnalysisRecord({
   pending,
   dirty,
   execute,
+  reuse,
   discard,
-  revise,
   busy,
 }: {
   plan: Plan;
@@ -29,15 +34,14 @@ export function AnalysisRecord({
   pending: boolean;
   dirty: boolean;
   execute: React.ReactNode;
+  reuse: () => void;
   discard: () => void;
-  revise: () => void;
   busy: boolean;
 }) {
-  const [source, setSource] = React.useState(false);
+  const result = view.version?.validation,
+    stages = result?.stages;
   const full = plan.mode === 'full';
   const saved = !pending && !dirty;
-  const canRerun =
-    !saved || !view.agent || JSON.stringify(view.version?.policy) !== JSON.stringify(view.project?.policy);
   return (
     <div className="fw-analysis-record">
       <div className="fw-row">
@@ -54,78 +58,76 @@ export function AnalysisRecord({
               放弃修改
             </button>
           )}
-          {(!dirty || pending) && view.agent && (
-            <button className="fw-link" disabled={busy} onClick={revise}>
-              对话修改
+          {saved && result && (
+            <button
+              className="dshfw-btn"
+              disabled={busy}
+              onClick={reuse}
+              title="在新项目重跑。不会带入排除决定、样本标注和复核证据"
+            >
+              换数据复用
             </button>
           )}
-          {canRerun && execute}
+          {execute}
         </div>
       </div>
-      <h2>{plan.title}</h2>
-      <p>
-        {{ scatter: '散点图', bar: '柱状图', line: '折线图', heatmap: '热力图' }[plan.kind]} · 横轴{' '}
-        {plan.xlabel || '未命名'} · 纵轴 {plan.ylabel || '未命名'}
-      </p>
+      {saved && result && stages && (
+        <div className="fw-steps">
+          <b>
+            {plan.clean ? '清洗' : '原表'} {stages.table}
+            {stages.analysis && ' → 分析 ' + stages.analysis}
+            {stages.plot && ' → 绘图 ' + stages.plot}
+          </b>
+          <span>
+            本版更新 · {result.changes.join('、')}
+            {result.sameStatistics && stages.analysis && '　统计结果未变'}
+          </span>
+          {result.recipe && (
+            <span title={result.recipe.hash}>
+              流程来自 {result.recipe.project} · {result.recipe.version}
+            </span>
+          )}
+          {result.annotations.map((a) => (
+            <span key={a.target}>
+              图中已核对 · {a.target}　{a.text}
+            </span>
+          ))}
+        </div>
+      )}
+      {!saved && (
+        <>
+          <h2>{plan.title}</h2>
+          <p>
+            横轴 {plan.xlabel || '未命名'} · 纵轴 {plan.ylabel || '未命名'}
+          </p>
+        </>
+      )}
       {plan.exclusions?.map((step, i) => (
         <p key={i}>
           排除 {step.records.length} 条 · {step.reason}
         </p>
       ))}
       {full && <p>项目依赖　{plan.dependencies?.join('、') || '仅 Python 标准库'}</p>}
-      {full && canRerun && (
+      {full && (
         <p>
           {view.capabilities?.full === false
             ? '当前环境无法运行完整科研脚本。'
             : '确认后 uv 可联网安装依赖，脚本在受限进程中运行。'}
         </p>
       )}
-      {!full && saved && (
+      {!full && saved && plan.kind !== 'table' && (
         <p>
-          {view.version?.portable ? '内置轻量模式' : '轻量模式'} ·{' '}
-          {plan.reduce ? '按系列和横坐标聚合' : '逐条绘图'}
+          {plan.welch ? 'Welch 分组检验' : '轻量模式'} · {plan.reduce ? '按系列和横坐标聚合' : '逐条绘图'}
           {plan.analysis ? ' · 含汇总统计' : ''}
         </p>
       )}
-      {saved && !full && (
-        <div className="fw-modes" role="group" aria-label="处理详情">
-          <button aria-pressed={!source} onClick={() => setSource(false)}>
-            处理结果
-          </button>
-          <button aria-pressed={source} onClick={() => setSource(true)}>
-            查看代码
-          </button>
-        </div>
-      )}
-      {source || full || !saved ? (
-        <pre>{planSource(plan)}</pre>
-      ) : (
-        <>
-          <p>
-            {view.output!.rows.length} 条原始记录，{view.version!.dropped} 条未纳入，生成 {view.version!.count}{' '}
-            个图形对象。
-          </p>
-          {Object.entries(view.output!.analysis ?? {}).map(([name, value]) => (
-            <div key={name}>
-              {name}　{value}
-            </div>
-          ))}
-        </>
-      )}
+      <pre>{planSource(plan)}</pre>
     </div>
   );
 }
 
 export function SavedEnvironment({ view }: { view: View }) {
   const env = view.output?.environment;
-  if (view.version?.portable)
-    return (
-      <div className="fw-result fw-env">
-        <b>{view.version.id} · 内置运行环境</b>
-        <span>Monty {view.output?.runtime?.monty} · WebAssembly · SVG</span>
-        <small title="在导出目录执行 node portable/portable.mjs">导出包支持离线重算</small>
-      </div>
-    );
   if (!env) return null;
   const deps = Object.entries(env.packages).map(([name, version]) => name + ' ' + version);
   return (

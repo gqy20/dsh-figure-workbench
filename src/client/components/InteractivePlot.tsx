@@ -1,10 +1,20 @@
 import * as React from 'react';
-import type { Bounds, Caption, Point, View } from '../../shared/research';
+import { renderFigureSvg, type LayoutLabel } from '../../shared/figure';
+import {
+  welchLayout,
+  type Plan,
+  type Bounds,
+  type Caption,
+  type Point,
+  type View,
+} from '../../shared/research';
 
 export const captionLabels = { title: '标题', xlabel: '横轴名称', ylabel: '纵轴名称' };
 type Position = { x: number; y: number };
 type Props = {
   view: View;
+  draft?: Plan;
+  onMove?: (id: string, offset: { dx: number; dy: number }) => void;
   selected: Set<string>;
   select: (ids: string[], add: boolean) => void;
   brush?: boolean;
@@ -16,7 +26,28 @@ function style([x, y, w, h]: Bounds) {
   return { left: x + '%', top: y + '%', width: w + '%', height: h + '%' };
 }
 
-export function InteractivePlot({ view, selected, select, brush, edit, onBrushEnd }: Props) {
+export function InteractivePlot({ view, selected, select, brush, edit, onBrushEnd, draft, onMove }: Props) {
+  const preview = React.useMemo(() => {
+    if (!draft?.welch || !view.output?.receipt) return;
+    const { layout, options } = welchLayout(draft, view.output.receipt);
+    return {
+      layout,
+      src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderFigureSvg({ layout, ...options })),
+    };
+  }, [draft, view.output]);
+  const drag = React.useRef<{ x: number; y: number; label: LayoutLabel } | undefined>(undefined);
+  function move(label: LayoutLabel, dx: number, dy: number) {
+    if (!preview) return;
+    const { width, height } = preview.layout;
+    const maxX = width - label.pointX - Math.min(180, label.text.length * 13);
+    onMove?.(label.sampleId, {
+      dx: Math.max(-240, Math.min(240, Math.round(Math.max(4 - label.pointX, Math.min(maxX, dx))))),
+      dy: Math.max(
+        -200,
+        Math.min(200, Math.round(Math.max(16 - label.pointY, Math.min(height - label.pointY - 6, dy)))),
+      ),
+    });
+  }
   const pts = view.output!.points;
   const lines = React.useMemo(() => {
     const series = new Map<string, Point[]>();
@@ -104,7 +135,7 @@ export function InteractivePlot({ view, selected, select, brush, edit, onBrushEn
         }}
         draggable={false}
         alt={view.version?.plan.title}
-        src={'data:image/svg+xml;base64,' + view.svg}
+        src={preview?.src ?? 'data:image/svg+xml;base64,' + view.svg}
       />
       {!!lines.length && (
         <svg className="fw-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -123,7 +154,17 @@ export function InteractivePlot({ view, selected, select, brush, edit, onBrushEn
       {pts.map((p) => {
         const rect = p.bounds;
         const row = p.records.length === 1 ? view.output!.rows[p.records[0] - 1] : undefined;
-        const label = [row?.raw.sample_id || p.id, p.series, p.x, p.y, p.records.length + ' 条来源']
+        const label = [
+          row?.raw[
+            view.version?.evidenceMapping?.sampleId ??
+              view.project?.policy.study?.task.mapping.sampleId ??
+              'sample_id'
+          ] || p.id,
+          p.series,
+          p.x === p.series ? '' : p.x,
+          p.y,
+          p.records.length + ' 条来源',
+        ]
           .filter((i) => i !== '')
           .join(' · ');
         return (
@@ -152,6 +193,50 @@ export function InteractivePlot({ view, selected, select, brush, edit, onBrushEn
           />
         );
       })}
+      {preview &&
+        onMove &&
+        preview.layout.labels.map((label) => {
+          const { width, height } = preview.layout;
+          return (
+            <button
+              type="button"
+              className="fw-label-move"
+              key={'label:' + label.sampleId}
+              aria-label={'移动标注 ' + label.sampleId}
+              title="拖动标注，或用方向键微调"
+              style={style([
+                (100 * label.x) / width,
+                (100 * (label.y - 14)) / height,
+                (100 * Math.min(180, Math.max(22, label.text.length * 13))) / width,
+                1800 / height,
+              ])}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = { x: e.clientX, y: e.clientY, label };
+              }}
+              onLostPointerCapture={() => {
+                drag.current = undefined;
+              }}
+              onPointerMove={(e) => {
+                const start = drag.current;
+                if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const box = e.currentTarget.parentElement!.getBoundingClientRect();
+                move(
+                  start.label,
+                  start.label.dx + ((e.clientX - start.x) * width) / box.width,
+                  start.label.dy + ((e.clientY - start.y) * height) / box.height,
+                );
+              }}
+              onKeyDown={(e) => {
+                const i = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(e.key);
+                if (i < 0) return;
+                e.preventDefault();
+                move(label, label.dx + [-1, 1, 0, 0][i], label.dy + [0, 0, -1, 1][i]);
+              }}
+            />
+          );
+        })}
       {box && <div className="fw-brush" style={style(box)} />}
     </div>
   );

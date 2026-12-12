@@ -8,17 +8,6 @@ export interface ColumnMapping {
   value: string;
 }
 
-export interface DatasetInfo {
-  /** Display name of the imported file. */
-  name: string;
-  /** Path relative to the project directory; the original bytes are never rewritten. */
-  storedPath: string;
-  sha256: string;
-  bytes: number;
-  importedAt: string;
-  columns: string[];
-}
-
 export type EvidenceStatus = 'documented' | 'missing' | 'not-required';
 
 export interface EvidenceRecord {
@@ -36,55 +25,6 @@ export interface ProjectRequirements {
   guard: 'strict';
   evidenceFields: string[];
   minEvidenceChars: number;
-}
-
-export interface RuleDefinition {
-  id: string;
-  label: string;
-  value: string;
-  note: string;
-}
-
-export interface HookDefinition {
-  id: string;
-  label: string;
-  when: string;
-  effect: string;
-}
-
-export interface Project {
-  schemaVersion: 1;
-  id: string;
-  name: string;
-  description: string;
-  createdAt: string;
-  updatedAt: string;
-  mapping: ColumnMapping;
-  groupOrder: string[];
-  groupColors: Record<string, string>;
-  primaryPair: [string, string] | null;
-  requirements: ProjectRequirements;
-  evidence: EvidenceRecord[];
-  dataset: DatasetInfo;
-  definitions: { agents: string; rules: string };
-}
-
-export interface ProjectSummary {
-  id: string;
-  name: string;
-  description: string;
-  datasetName: string;
-  sha256: string;
-  groups: string[];
-  samples: number;
-  updatedAt: string;
-}
-
-export interface ProjectDefinitions {
-  agentsMd: string;
-  rules: RuleDefinition[];
-  hooks: HookDefinition[];
-  sources: { agents: string; definitions: string };
 }
 
 export interface SampleRow {
@@ -193,138 +133,9 @@ export interface FigureSpec {
   marginals: MarginalSpec | null;
 }
 
-export type VersionKind = 'base' | 'appearance' | 'exclusion' | 'script';
-
-export interface VersionModelInfo {
-  model: string;
-  promptVersion: string;
-  summary: string;
-}
-
-export interface VersionRecord {
-  archive?: {
-    sha256: string;
-    rendererVersion: string;
-    view: Pick<Project, 'name' | 'groupOrder' | 'groupColors'>;
-  };
-  schemaVersion: 1;
-  id: string;
-  projectId: string;
-  parentId: string | null;
-  kind: VersionKind;
-  title: string;
-  note: string;
-  createdAt: string;
-  figure: FigureSpec;
-  exclude: string[];
-  receiptId: string;
-  sampleIds: string[];
-  scriptText: string;
-  scriptSource: 'manual' | 'model';
-  model: VersionModelInfo | null;
-}
-
-export interface RunEntry {
-  id: string;
-  at: string;
-  projectId: string;
-  action: string;
-  label: string;
-  hookId: string;
-  versionId: string | null;
-  details: Record<string, unknown>;
-  rules: Record<string, string>;
-  definition: { agents: string; rules: string; hookId: string };
-}
-
-export interface ExportCheck {
-  id: string;
-  ok: boolean;
-  message: string;
-  refs: string[];
-}
-
-export interface ExportMissing {
-  code: string;
-  sampleId?: string;
-  field?: string;
-  message: string;
-  ruleId: string;
-}
-
-export interface ExportFile {
-  name: string;
-  bytes: number;
-  sha256: string;
-  url: string;
-}
-
-export interface ExportResult {
-  ok: boolean;
-  folder: string;
-  versionId: string;
-  files: ExportFile[];
-  manifest: Record<string, unknown>;
-}
-
-export interface ScriptPreview {
-  ok: boolean;
-  code?: string;
-  message?: string;
-  summary?: string;
-  script?: Record<string, unknown>;
-  figure?: FigureSpec;
-  diff?: DiffLine[];
-  model?: { name: string; promptVersion: string; promptChars: number };
-  raw?: string;
-  errors?: string[];
-}
-
 export interface DiffLine {
   kind: 'same' | 'add' | 'remove';
   text: string;
   left: number | null;
   right: number | null;
-}
-
-export interface ModelStatus {
-  available: boolean;
-  model: string;
-  hint: string;
-}
-
-export interface ProjectBundle {
-  project: Project;
-  definitions: ProjectDefinitions;
-  data: {
-    samples: SampleRow[];
-    invalid: InvalidRecord[];
-    groups: string[];
-    header: string[];
-    effective: { samples: number; excluded: number; invalid: number };
-  };
-  versions: VersionRecord[];
-  runs: RunEntry[];
-  /** This version's own export/recompute events, independent of the recent-log cap. */
-  receiptRuns: RunEntry[];
-  changeRuns: RunEntry[];
-  parentPrimary: PrimaryComparison | null;
-  current: { version: VersionRecord; receipt: StatsReceipt } | null;
-  model: ModelStatus;
-}
-
-export interface CompareBundle {
-  left: { version: VersionRecord; receipt: StatsReceipt };
-  right: { version: VersionRecord; receipt: StatsReceipt };
-}
-
-export type SelectedObject =
-  | { kind: 'sample'; sampleId: string; group: string }
-  | { kind: 'group'; group: string }
-  | { kind: 'none' };
-
-export interface InstructionRequest {
-  instruction: string;
-  selected: SelectedObject;
-  parentVersionId: string;
 }

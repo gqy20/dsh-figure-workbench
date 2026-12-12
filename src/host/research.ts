@@ -1,8 +1,19 @@
+import { acceptance, prepareStages, reusablePlan } from './workflow.js';
+import {
+  bindSamples,
+  requiredEvidence,
+  writeStatistics,
+  parseTask,
+  statsFiles,
+  studyConfig,
+  evidenceSnapshotFor,
+} from './welch.js';
+import { welchPlan } from '../shared/research.js';
+import type { EvidenceRecord } from '../shared/types.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { appendFile, readFile, writeFile, copyFile, rename, mkdir, readdir, rm } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 import { capabilities, executable } from './runtime.js';
 import { join, basename, dirname } from 'node:path';
 import { dataRoot, PACKAGE_ROOT } from './paths.js';
@@ -29,12 +40,14 @@ const uid = () => randomUUID().replaceAll('-', '');
 const manifest = (id: string) => join(directory(id), 'project.json');
 export async function loadResearch(id: string) {
   const project = await json<Research>(manifest(id));
+  if (project.schemaVersion !== 2 || project.id !== id) throw Error('该项目格式不匹配，请重新导入数据');
   const instructions = await readFile(join(workDir(id), 'AGENTS.md'), 'utf8');
   const rules = await readFile(join(workDir(id), 'rules', 'analysis.md'), 'utf8');
   project.policy = {
     instructions: str(instructions, 12000),
     rules: str(rules, 12000),
     check: project.policy.check,
+    study: project.policy.study,
   };
   return project;
 }
@@ -71,6 +84,58 @@ function dependencies(raw: unknown): string[] {
     .sort();
 }
 export function planOf(raw: Plan): Plan {
+  const known = [
+    'mode',
+    'kind',
+    'map',
+    'reduce',
+    'analysis',
+    'script',
+    'colors',
+    'dependencies',
+    'title',
+    'xlabel',
+    'ylabel',
+    'clean',
+    'labels',
+    'welch',
+    'exclusions',
+  ];
+  if (Object.keys(raw ?? {}).some((k) => !known.includes(k)))
+    throw Error('未识别绘图参数。修改已有图请用 figure_edit，不会保存未生效的参数');
+  const clean = raw?.clean === undefined ? undefined : str(raw.clean, 12000).trim();
+  if (raw?.kind === 'table') {
+    if (!clean || raw.mode === 'full' || raw.welch || raw.labels) throw Error('清洗表需要独立的清洗脚本');
+    return { kind: 'table', title: str(raw.title, 160), clean, xlabel: '', ylabel: '', map: '', reduce: '' };
+  }
+  const labels = raw?.labels;
+  if (
+    labels &&
+    (!Array.isArray(labels) ||
+      labels.length > 200 ||
+      labels.some(
+        (l) =>
+          !l?.text?.trim() ||
+          l.text.length > 60 ||
+          !Array.isArray(l.records) ||
+          !l.records.length ||
+          l.records.some((i) => !Number.isSafeInteger(i)),
+      ))
+  )
+    throw Error('标注必须包含文字和来源记录');
+  if (raw?.welch) {
+    if (labels) throw Error('分组图标注请使用 figure_edit');
+    if (raw.mode === 'full' || raw.kind !== 'scatter') throw Error('Welch 检验使用逐样本散点图');
+    const task = parseTask(raw.welch);
+    const canonical = welchPlan(task, raw.colors);
+    if ((raw.map && raw.map !== canonical.map) || raw.reduce || raw.analysis || raw.script)
+      throw Error('Welch 采用固定映射，改变数据请使用独立清洗步骤');
+    return {
+      ...planOf({ ...canonical, welch: undefined, title: raw.title, xlabel: raw.xlabel, ylabel: raw.ylabel }),
+      welch: task,
+      clean,
+    };
+  }
   if (raw?.mode !== undefined && !['light', 'full'].includes(raw.mode)) throw Error('未知运行模式');
   const full = raw?.mode === 'full';
   if (
@@ -81,7 +146,9 @@ export function planOf(raw: Plan): Plan {
     throw Error('请提供图型与处理脚本');
   if (
     raw.colors &&
-    (!Array.isArray(raw.colors) || raw.colors.length > 60 || raw.colors.some((c) => !/^#[0-9a-f]{6}$/i.test(c)))
+    (!Array.isArray(raw.colors) ||
+      raw.colors.length > 60 ||
+      raw.colors.some((c) => !/^#[0-9a-f]{6}$/i.test(c)))
   )
     throw Error('颜色须为 #RRGGBB');
   return {
@@ -89,6 +156,8 @@ export function planOf(raw: Plan): Plan {
     xlabel: str(raw.xlabel, 128),
     ylabel: str(raw.ylabel, 128),
     kind: raw.kind,
+    clean,
+    labels,
     ...(full
       ? {
           mode: 'full' as const,
@@ -104,50 +173,21 @@ export function planOf(raw: Plan): Plan {
 }
 const runner = ['research.py', 'research.py.lock'];
 const projectRunner = ['project_env.py', 'worker.py', 'isolation.py'];
-const portableFiles = [
-  'portable.mjs',
-  'package.json',
-  'nodeWorkerEntry.js',
-  'worker-thread.bundle.js',
-  'LICENSE-preview2-shim',
-  'LICENSE-monty',
-  'LICENSE-csv-parse',
-  ...['', '2', '3', '4'].map((n) => 'component/monty.component.core' + n + '.wasm'),
-].map((file) => 'portable/' + file);
-const artifacts = (plan: Plan, portable = false) => [
+const artifacts = (plan: Plan) => [
   'request.json',
   'result.json',
-  'figure.svg',
+  'table.json',
+  'analysis.json',
+  'validation.json',
+  ...(plan.kind === 'table' ? [] : ['figure.svg']),
   'clean.csv',
-  ...(portable ? portableFiles : runner),
+  ...(plan.welch ? statsFiles : []),
+  ...runner,
   ...(plan.mode === 'full'
     ? [...projectRunner, 'analysis.py', 'pyproject.toml', 'uv.lock', '.python-version', 'environment.json']
     : []),
 ];
 
-// Keep one immutable copy per digest in a project. Only the installed runtime executes in DSH.
-function artifactPath(root: string, v: Revision, name: string) {
-  if (!name.startsWith('portable/')) return join(root, v.id, name);
-  const digest = v.hashes[name];
-  if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('缺少内置运行器指纹');
-  return join(root, 'runtimes', digest);
-}
-async function snapshotRuntime(root: string, hashes: Record<string, string>) {
-  const store = join(root, 'runtimes');
-  await mkdir(store, { recursive: true });
-  for (const name of portableFiles) {
-    const bytes = await readFile(join(PACKAGE_ROOT, 'host', name));
-    const digest = hash(bytes),
-      target = join(store, digest);
-    try {
-      await writeFile(target, bytes, { flag: 'wx' });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      if (hash(await readFile(target)) !== digest) throw Error('内置运行器归档已改变');
-    }
-    hashes[name] = digest;
-  }
-}
 async function prepareProject(dir: string, p: Research, plan: Plan) {
   if (process.platform !== 'win32') throw Error('完整科研模式需要 Windows AppContainer');
   for (const file of projectRunner) await copyFile(join(PACKAGE_ROOT, 'python', file), join(dir, file));
@@ -170,7 +210,8 @@ async function prepareProject(dir: string, p: Research, plan: Plan) {
   if (prior) {
     for (const file of ['uv.lock', '.python-version']) {
       const bytes = await readFile(join(directory(p.id), prior.id, file));
-      if (hash(bytes) !== prior.hashes[file]) throw Error('项目依赖锁或 Python 版本已改变，请检查 ' + prior.id);
+      if (hash(bytes) !== prior.hashes[file])
+        throw Error('项目依赖锁或 Python 版本已改变，请检查 ' + prior.id);
       await writeFile(join(dir, file), bytes);
     }
   }
@@ -182,29 +223,32 @@ async function prepareProject(dir: string, p: Research, plan: Plan) {
   );
 }
 async function execute(dir: string, p: Research, plan?: Plan, signal?: AbortSignal) {
-  const uv = executable('uv');
-  if (!uv && plan?.mode === 'full')
-    throw Error('完整科研模式需要 uv。请安装 uv 并重启 DSH，或切换到轻量模式。');
   if (plan?.mode === 'full') await prepareProject(dir, p, plan);
-  if (uv) for (const name of runner) await copyFile(join(PACKAGE_ROOT, 'python', name), join(dir, name));
+  for (const name of runner) await copyFile(join(PACKAGE_ROOT, 'python', name), join(dir, name));
   for (const [i] of p.files.entries())
     await copyFile(join(directory(p.id), 'input-' + i), join(dir, 'input-' + i));
   await writeFile(join(dir, 'request.json'), serialize({ files: p.files, plan, ...p.policy }));
-  if (!uv) {
-    await log(p.id, 'runtime.builtin', '未找到 uv · 内置 Monty WASM · ' + (plan ? '运行' : '导入'));
-    const url = pathToFileURL(join(PACKAGE_ROOT, 'host', 'portable', 'portable.mjs'));
-    const { runPortable } = await import(url.href);
-    await runPortable(dir, signal);
-    return json<Output>(join(dir, 'result.json'));
-  }
+  await runLocked(dir, p, plan ? 'run' : 'inspect', plan?.mode === 'full', signal);
+  return json<Output>(join(dir, 'result.json'));
+}
+
+async function runLocked(
+  dir: string,
+  p: Research,
+  mode: 'run' | 'inspect' | 'check',
+  full: boolean,
+  signal?: AbortSignal,
+) {
+  const uv = executable('uv');
+  if (!uv) throw Error('交互改图需要 uv，请安装后重启 DSH。');
   try {
-    await promisify(execFile)(
+    const { stdout } = await promisify(execFile)(
       uv,
-      ['run', '--locked', join(PACKAGE_ROOT, 'python', 'research.py'), plan ? 'run' : 'inspect', '--workdir'],
+      ['run', '--locked', join(PACKAGE_ROOT, 'python', 'research.py'), mode, '--workdir'],
       {
         cwd: dir,
         windowsHide: true,
-        timeout: plan?.mode === 'full' ? 360000 : 120000,
+        timeout: full ? 360000 : 120000,
         signal,
         env: {
           ...process.env,
@@ -216,6 +260,7 @@ async function execute(dir: string, p: Research, plan?: Plan, signal?: AbortSign
         maxBuffer: 1024 * 1024,
       },
     );
+    return stdout;
   } catch (e) {
     if (signal?.aborted) throw Error('分析已停止');
     throw Error(
@@ -224,9 +269,12 @@ async function execute(dir: string, p: Research, plan?: Plan, signal?: AbortSign
         .slice(-1400),
     );
   }
-  return json<Output>(join(dir, 'result.json'));
 }
-export async function createResearch(input: { name: string; data: string }[]) {
+export async function createResearch(
+  input: { name: string; data: string }[],
+  config?: Record<string, any>,
+  template?: { project: Research; version: Revision },
+) {
   if (!Array.isArray(input) || !input.length || input.length > 16) throw Error('请提供 1 至 16 个文件');
   const id = 'w-' + uid(),
     dir = directory(id);
@@ -234,13 +282,27 @@ export async function createResearch(input: { name: string; data: string }[]) {
   const temp = join(dir, 'inspect');
   try {
     const p: Research = {
+      schemaVersion: 2,
       id,
       name: basename(str(input[0].name, 200)) + (input.length > 1 ? ' 等 ' + input.length + ' 个文件' : ''),
       files: [],
       profiles: [],
-      policy: defaultPolicy,
+      policy: config
+        ? {
+            ...defaultPolicy,
+            instructions: str(config.agentsMd || defaultPolicy.instructions, 12000),
+            study: studyConfig(config),
+          }
+        : defaultPolicy,
       versions: [],
     };
+    if (template) {
+      const { policy } = template.version;
+      p.policy = {
+        ...structuredClone(policy),
+        study: policy.study && { ...structuredClone(policy.study), evidence: [] },
+      };
+    }
     for (const [i, file] of input.entries()) {
       const name = basename(str(file.name, 200));
       if (!/\.(csv|tsv|xlsx|jsonl?)$/i.test(name) || p.files.some((f) => f.name === name))
@@ -253,6 +315,12 @@ export async function createResearch(input: { name: string; data: string }[]) {
     await mkdir(temp);
     const data = await execute(temp, p);
     p.profiles = data.profiles;
+    if (template) reusablePlan(template.project, template.version, p);
+    else if (p.policy.study) {
+      bindSamples(p, welchPlan(p.policy.study.task), data.rows);
+      if (config?.name) p.name = str(config.name, 120);
+      await log(id, 'study.imported', '任务配置 · ' + hash(serialize(config)));
+    }
     await writeFile(join(dir, 'profile.json'), JSON.stringify(data));
     await writeFile(join(workDir(id), 'AGENTS.md'), p.policy.instructions);
     await mkdir(join(workDir(id), 'rules'), { recursive: true });
@@ -269,11 +337,29 @@ export async function createResearch(input: { name: string; data: string }[]) {
     await rm(temp, { recursive: true, force: true });
   }
 }
+export async function reuse(source: Research, v: Revision, files: { name: string; data: string }[]) {
+  await verified(source, v, false);
+  const p = await createResearch(files, undefined, { project: source, version: v });
+  const plan = reusablePlan(source, v, p);
+  const recipe = { project: source.id, version: v.id, hash: v.hashes['request.json'] };
+  await log(p.id, 'workflow.reused', serialize(recipe));
+  if (plan.mode === 'full')
+    return { ...(await view(p.id, '')), projectDraft: plan, note: '请重新核对依赖及脚本后运行' };
+  try {
+    const next = await analyze(p, '', plan, '复用流程', undefined, undefined, recipe);
+    return { ...(await view(p.id, next.id)), note: '已用新数据重算，未带入原来的排除、样本标注或复核记录。' };
+  } catch (e) {
+    await log(p.id, 'workflow.failed', String(e));
+    return { ...(await view(p.id, '')), note: '新数据已导入，流程未成功。' + String(e) };
+  }
+}
+
 export async function saveRules(p: Research, raw: Policy) {
   p.policy = {
     instructions: str(raw.instructions, 12000),
     rules: str(raw.rules ?? '', 12000),
     check: str(raw.check, 4000),
+    study: p.policy.study,
   };
   if (!p.policy.instructions.trim() || !p.policy.check.trim()) throw Error('请填写项目约定和可执行检查');
   await mkdir(join(workDir(p.id), 'rules'), { recursive: true });
@@ -305,7 +391,8 @@ export async function trial(p: Research, base: Revision, selection: unknown, rea
   const why = str(reason, 500).trim();
   if (!why) throw Error('请说明排除试算的依据');
   const points = await resolveSelection(p, base, selection);
-  if (!points.length || points.length >= base.count) throw Error('试算需要选择部分图形对象，至少保留一个对象');
+  if (!points.length || points.length >= base.count)
+    throw Error('试算需要选择部分图形对象，至少保留一个对象');
   if (serialize(base.policy) !== serialize(p.policy)) throw Error('规则已经更新，先重算基准版本');
   if (base.plan.mode === 'full') await verified(p, base, false);
   const records = points.flatMap((pt) => pt.records);
@@ -319,14 +406,27 @@ export async function analyze(
   author: string,
   signal?: AbortSignal,
   exclusion?: NonNullable<Plan['exclusions']>[number],
+  recipe?: Revision['validation']['recipe'],
 ) {
   const plan = planOf(raw),
     base = revision(p, parent),
     id = 'v' + (p.versions.length + 1);
+  if (raw.clean === undefined && base?.plan.clean) plan.clean = base.plan.clean;
+  if (exclusion && plan.labels)
+    plan.labels = plan.labels.filter((l) => !l.records.some((id) => exclusion.records.includes(id)));
   // Only the explicit trial action may extend a version's exclusion list.
-  const exclusions = [...(base?.plan.exclusions ?? [])];
+  const exclusions = structuredClone(base?.plan.exclusions ?? []);
   if (exclusion) exclusions.push(exclusion);
   if (exclusions.length) plan.exclusions = exclusions;
+  const mapping = p.policy.study?.task.mapping ?? base?.evidenceMapping ?? plan.welch?.mapping;
+  if (mapping) {
+    if (
+      plan.welch &&
+      (['sampleId', 'group', 'value'] as const).some((k) => plan.welch!.mapping[k] !== mapping[k])
+    )
+      throw Error('该分支已绑定样本、分组和数值列，请从原始版本重新分析');
+    bindSamples(p, plan, (await readOutput(p)).rows, mapping);
+  }
   const dir = directory(p.id),
     temp = join(dir, 'staging-' + uid());
   await mkdir(temp);
@@ -344,15 +444,34 @@ export async function analyze(
           JSON.stringify(plan.dependencies),
         base?.id,
       );
+    const stages = await prepareStages(dir, temp, plan, id, base);
     const out = await execute(temp, p, plan, signal);
+    if (mapping) bindSamples(p, plan, out.rows, mapping);
+    signal?.throwIfAborted();
+    if (plan.welch) {
+      await writeStatistics(temp, p, id, plan, out, stages.analysis !== id);
+      out.verdict = JSON.parse(await runLocked(temp, p, 'check', false, signal));
+      await writeFile(join(temp, 'result.json'), serialize(out));
+      await log(
+        p.id,
+        'statistics.welch',
+        JSON.stringify({ primary: out.receipt?.primary, excluded: out.receipt?.excluded }),
+        id,
+      );
+    }
     signal?.throwIfAborted();
     const hashes: Record<string, string> = {};
-    const portable = out.runtime?.engine === 'Monty WASM';
-    if (portable) await snapshotRuntime(dir, hashes);
-    for (const name of artifacts(plan, portable))
-      if (!name.startsWith('portable/')) hashes[name] = hash(await readFile(join(temp, name)));
+    for (const name of artifacts(plan))
+      if (name !== 'validation.json') hashes[name] = hash(await readFile(join(temp, name)));
+    const validation = await acceptance(temp, plan, out, stages, hashes, base, recipe);
+    const proof = serialize(validation);
+    await writeFile(join(temp, 'validation.json'), proof);
+    hashes['validation.json'] = hash(proof);
+    signal?.throwIfAborted();
     const v: Revision = {
-      ...(portable ? { portable: true } : {}),
+      validation,
+      evidenceMapping: mapping,
+      requiredEvidence: requiredEvidence(plan, mapping, out),
       id,
       parent: base?.id ?? '',
       time: new Date().toISOString(),
@@ -373,6 +492,7 @@ export async function analyze(
       out.rows.length + ' 条输入 · ' + out.dropped.length + ' 条未纳入',
       id,
     );
+    await log(p.id, 'rules.checked', out.verdict === true ? '通过' : out.verdict, id);
     if (out.environment)
       await log(
         p.id,
@@ -384,12 +504,13 @@ export async function analyze(
           out.environment.lock,
         id,
       );
+    await log(p.id, 'workflow.stages', serialize(validation.stages), id);
     if (plan.analysis || Object.keys(out.analysis ?? {}).length)
       await log(p.id, 'analysis.completed', serialize(out.analysis), id);
     await log(
       p.id,
-      'figure.rendered',
-      out.points.length + ' 个对象 · ' + (out.verdict === true ? '规则通过' : out.verdict),
+      plan.kind === 'table' ? 'table.created' : 'figure.rendered',
+      validation.changes.join('、') + ' · ' + (out.verdict === true ? '规则通过' : out.verdict),
       id,
     );
     if (exclusion)
@@ -419,9 +540,8 @@ async function verified(p: Research, v: Revision, requireVerdict = true) {
       if (hash(await readFile(join(base, 'input-' + i))) !== file.sha256)
         throw Error('原件指纹不匹配 · ' + file.name);
   }
-  for (const name of artifacts(v.plan, v.portable))
-    if (hash(await readFile(artifactPath(dir, v, name))) !== v.hashes[name])
-      throw Error('归档校验失败 · ' + name);
+  for (const name of artifacts(v.plan))
+    if (hash(await readFile(join(dir, v.id, name))) !== v.hashes[name]) throw Error('归档校验失败 · ' + name);
   const request = await json<any>(join(path, 'request.json'));
   if (serialize(request) !== serialize({ files: p.files, plan: v.plan, ...v.policy }))
     throw Error('处理脚本或规则快照与回执不一致');
@@ -432,14 +552,25 @@ async function verified(p: Research, v: Revision, requireVerdict = true) {
 export async function validate(p: Research, v: Revision) {
   const result = await verified(p, v);
   if (result.dropped.length) {
-    const review = await json<{ reason: string; digest: string }>(
+    const review = await json<{ reason: string; digest: string; evidence?: EvidenceRecord[] }>(
       join(directory(p.id), v.id, 'review.json'),
     ).catch(() => null);
+    evidenceSnapshotFor(
+      v.requiredEvidence,
+      p.policy.study?.evidence,
+      review?.evidence,
+      p.policy.study?.requirements,
+    );
+    if (
+      review &&
+      hash(await readFile(join(directory(p.id), v.id, 'review.json'))) !== v.hashes['review.json']
+    )
+      throw Error('复核记录已改变，请重新复核');
     if (!review?.reason.trim() || review.digest !== v.hashes['result.json'])
       throw Error('有 ' + result.dropped.length + ' 条未纳入记录，请在「数据」中核对并填写本版本的处理依据');
   }
 }
-export async function review(p: Research, v: Revision, reason: string) {
+export async function review(p: Research, v: Revision, reason: string, evidence?: EvidenceRecord[]) {
   const output = await verified(p, v);
   if (!str(reason).trim() || !output.dropped.length) throw Error('请填写实际依据');
   await writeFile(
@@ -448,9 +579,17 @@ export async function review(p: Research, v: Revision, reason: string) {
       time: new Date().toISOString(),
       reason,
       records: output.dropped,
+      evidence: evidenceSnapshotFor(
+        v.requiredEvidence,
+        p.policy.study?.evidence,
+        evidence,
+        p.policy.study?.requirements,
+      ),
       digest: v.hashes['result.json'],
     }),
   );
+  v.hashes['review.json'] = hash(await readFile(join(directory(p.id), v.id, 'review.json')));
+  await persist(p);
   await log(p.id, 'review.recorded', reason, v.id);
 }
 export async function deliver(p: Research, v: Revision) {
@@ -461,25 +600,29 @@ export async function deliver(p: Research, v: Revision) {
     await validate(p, v);
     await mkdir(temp);
     const names = [
-      ...artifacts(v.plan, v.portable),
+      ...artifacts(v.plan),
       ...p.files.map((_, i) => 'input-' + i),
       ...(v.dropped ? ['review.json'] : []),
     ];
     for (const name of names) {
-      const bytes = await readFile(artifactPath(root, v, name));
+      const bytes = await readFile(join(root, v.id, name));
       const expected = v.hashes[name] ?? p.files[Number(name.split('-')[1])]?.sha256;
       if (expected && hash(bytes) !== expected) throw Error('复制时归档已改变');
       await mkdir(dirname(join(temp, name)), { recursive: true });
       await writeFile(join(temp, name), bytes);
     }
-    const command = v.portable ? 'node portable/portable.mjs' : 'uv run --locked research.py';
-    await writeFile(join(temp, 'manifest.json'), serialize({ version: v, files: p.files, command }));
+    const command = v.plan.welch ? 'node replay.mjs' : 'uv run --locked research.py';
+    const reviewHash = v.dropped ? hash(await readFile(join(temp, 'review.json'))) : undefined;
+    await writeFile(
+      join(temp, 'manifest.json'),
+      serialize({ version: v, files: p.files, command, reviewHash }),
+    );
     await writeFile(
       join(temp, 'README.txt'),
       (v.plan.mode === 'full'
         ? '完整科研模式需要 Windows AppContainer。analysis.py 为本次执行代码，uv.lock、.python-version 和 environment.json 记录依赖和解释器。请先核对代码和归档指纹。\\n'
         : '') +
-        (v.portable ? '内置模式使用 Node.js 22.18 或更新版本，无需 uv。请先核对归档来源和指纹。\n' : '') +
+        (v.plan.welch ? 'replay.mjs 在临时目录从原件重做清洗、统计与绘图，逐步核对归档指纹和回执。\n' : '') +
         '在本目录执行 ' +
         command +
         ' 可重算。input-N 是原始文件，名称与指纹见 manifest.json。request.json 包含处理代码与规则。result.json 保存逐条映射与排除原因。请勿公开包含敏感数据的原始文件。',
@@ -494,14 +637,14 @@ export async function deliver(p: Research, v: Revision) {
     await rm(temp, { force: true, recursive: true });
   }
 }
-export async function view(id: string, version: string, agent: string): Promise<View> {
+export async function view(id: string, version: string): Promise<View> {
   await mkdir(root(), { recursive: true });
   const projects: View['projects'] = [];
   for (const key of await readdir(root())) {
     const p = await json<Research>(join(root(), key, 'project.json')).catch(() => null);
-    if (p) projects.push({ id: key, name: p.name });
+    if (p?.schemaVersion === 2 && p.id === key) projects.push({ id: key, name: p.name });
   }
-  if (!id) return { projects, agent, log: [], capabilities: capabilities() };
+  if (!id) return { projects, log: [], capabilities: capabilities() };
   const project = await loadResearch(id),
     v = revision(project, version);
   const log = (await readFile(join(directory(id), 'events.jsonl'), 'utf8'))
@@ -511,9 +654,12 @@ export async function view(id: string, version: string, agent: string): Promise<
     .map((line) => JSON.parse(line) as Journal);
   const output = await readOutput(project, v);
   const review = v
-    ? await json<{ reason: string; digest: string }>(join(directory(id), v.id, 'review.json')).catch(() => null)
+    ? await json<{ reason: string; digest: string; evidence?: EvidenceRecord[] }>(
+        join(directory(id), v.id, 'review.json'),
+      ).catch(() => null)
     : null;
-  const svg = v ? await readFile(join(directory(id), v.id, 'figure.svg')) : undefined;
+  const svg =
+    v && v.plan.kind !== 'table' ? await readFile(join(directory(id), v.id, 'figure.svg')) : undefined;
   if (svg && v && hash(svg) !== v.hashes['figure.svg']) throw Error('图片已改变');
   return {
     projects,
@@ -521,9 +667,9 @@ export async function view(id: string, version: string, agent: string): Promise<
     project,
     version: v,
     output,
+    evidence: review && v && review.digest === v.hashes['result.json'] ? review.evidence : undefined,
     review: review && v && review.digest === v.hashes['result.json'] ? review.reason : undefined,
     svg: svg?.toString('base64'),
     log,
-    agent,
   };
 }

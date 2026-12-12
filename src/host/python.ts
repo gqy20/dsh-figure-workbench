@@ -1,8 +1,9 @@
 /**
  * The only statistics hop: write one JSON request, run the stdlib Python script
- * with `uv run --no-cache python`, read one JSON document back. No model output
+ * with uv or a local isolated interpreter, read one JSON document back. No model output
  * and no browser input ever becomes a command line here.
  */
+import { executable, localPython } from './runtime.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, openSync } from 'node:fs';
@@ -24,8 +25,16 @@ export interface StatsRequest {
 }
 
 export function pythonCommand(): string[] {
+  if (!process.env.FIGURE_WORKBENCH_PYTHON_CMD && !executable('uv')) {
+    const command = localPython();
+    if (!command) throw Error('分组统计需要 Python 3 或 uv。可在交互改图中直接导入表格，使用内置轻量模式。');
+    return command;
+  }
   const configured = process.env.FIGURE_WORKBENCH_PYTHON_CMD ?? DEFAULT_COMMAND;
-  return configured.trim().split(/\s+/).filter((part) => part.length > 0);
+  return configured
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part.length > 0);
 }
 
 interface Execution {
@@ -39,7 +48,12 @@ interface Execution {
  * Capture through files instead of pipes: no pipe-buffer deadlock on a large
  * report, and the same code path works in confined host environments.
  */
-async function execute(command: string[], args: string[], outPath: string, errPath: string): Promise<Execution> {
+async function execute(
+  command: string[],
+  args: string[],
+  outPath: string,
+  errPath: string,
+): Promise<Execution> {
   const outFd = openSync(outPath, 'w');
   const errFd = openSync(errPath, 'w');
   try {

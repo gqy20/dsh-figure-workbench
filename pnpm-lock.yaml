@@ -8,12 +8,21 @@ importers:
 
   .:
     devDependencies:
+      '@bytecodealliance/preview2-shim':
+        specifier: 0.31.1
+        version: 0.31.1
+      '@pydantic/monty':
+        specifier: 1.7.0
+        version: 1.7.0
       '@types/node':
         specifier: ^24.10.1
         version: 24.19.4
       '@types/react':
         specifier: ^19.1.9
         version: 19.3.3
+      csv-parse:
+        specifier: 7.0.3
+        version: 7.0.3
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
@@ -28,6 +37,61 @@ importers:
         version: 5.9.3
 
 packages:
+
+  '@bytecodealliance/jco-node-fs-darwin-arm64@0.3.2':
+    resolution: {integrity: sha512-WXQq1tRVUWhbK+ImH0G8Kni2AR0sdokLf/KyXRw5P6n4A9ZbgMHOuPfN/PEsYgw4eosuTAonutK0xILk/hA81A==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@bytecodealliance/jco-node-fs-darwin-x64@0.3.2':
+    resolution: {integrity: sha512-Fy/OjHnto7hNE5ksewVkmAMXG/uXyj+RAKFZWQFTzFkp73UyT5vuPjKq3nvx9KolUGWBG37BudEMb4ZAoD9TbQ==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@bytecodealliance/jco-node-fs-linux-arm64-gnu@0.3.2':
+    resolution: {integrity: sha512-OafRtRu3tfOFQARfkia/LDEqSo2R3yAL1xPwzf4RcRW6JqkOY7qKWsUS5+LPVo/aFaSkMX7F7bdFGpFPmcoZJg==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@bytecodealliance/jco-node-fs-linux-arm64-musl@0.3.2':
+    resolution: {integrity: sha512-JblDiwD7+Y+w0d/tjaNDX4QdGvh5lyuDc+S/jDeT7sYA1caA9yiwIjLa8PC/lm2xudqSxD+Cuy4AosXvl+qI0g==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@bytecodealliance/jco-node-fs-linux-x64-gnu@0.3.2':
+    resolution: {integrity: sha512-6FzmHoLOsa6b4X9AuFLsvlpNF66Dt4sRRftZHaT1I1pYzCWrJkkpgNJhRXxf67ZPmOwBZJT4dan/g752Rx4xRw==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [linux]
+
+  '@bytecodealliance/jco-node-fs-linux-x64-musl@0.3.2':
+    resolution: {integrity: sha512-SbAJG2PDV8YAHBESHU9sVSckOitJyvlezdF4CGP5/mOp01JnijVkLVXzGK62yVSfa5TpAybbSd1rk+v36NAW/Q==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [linux]
+
+  '@bytecodealliance/jco-node-fs-win32-arm64-msvc@0.3.2':
+    resolution: {integrity: sha512-nUWYdFysRQJGsIOCk0KAYN2smkNYiHG7rZ7m+0ZXqP+5wqWxKEjkDsORwXiBjdaWFLVww0anZ3SBxrju6P7hXQ==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@bytecodealliance/jco-node-fs-win32-x64-msvc@0.3.2':
+    resolution: {integrity: sha512-RsPj2t8TvltsMWK7/Z7JcVC/IWPMi07/AJkNLiNTCuGTdT/sseqTThJJwhuz3sjFw7dJdxA+bSGT+23y/KT0fw==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [win32]
+
+  '@bytecodealliance/jco-node-fs@0.3.2':
+    resolution: {integrity: sha512-yxvqQreNcOQdMsEKZomkSqThtkxrAz3f1Cmy8BsV0UHi9saa2/D1KDB14IAXPYwDq/maS6lCzS+MuMQx6QkUgA==}
+    engines: {node: '>=20'}
+
+  '@bytecodealliance/preview2-shim@0.31.1':
+    resolution: {integrity: sha512-uDVB/IhExDW70TquqVx2l2Q5uwwpH7r5M2ltYccux+0YxXBm4TvqyNHTyYxcoLBsoAar28o7uZSj7GOKVx9uvA==}
 
   '@esbuild/aix-ppc64@0.25.12':
     resolution: {integrity: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==}
@@ -185,6 +249,60 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@opentelemetry/api-logs@0.222.0':
+    resolution: {integrity: sha512-9mb1If+IF6u0ZVXkHQ6ogEae5HwA6ajIVUgpSDQyRASxft6BSXHvBvPooRle3yFN/fKnCdSOnuu0OC3PLcF6+g==}
+    engines: {node: '>=8.0.0'}
+
+  '@opentelemetry/api@1.10.0':
+    resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
+    engines: {node: '>=8.0.0'}
+
+  '@pydantic/monty-darwin-arm64@1.7.0':
+    resolution: {integrity: sha512-O9ped2DM8nNETZ+qMLpffqgovzfgf7Bzr9GxS/KDNpfKreO4SwzxPoBc8yrULshTfqtCmiRnxO7+2OuWVLyg/g==}
+    engines: {node: '>= 22.18'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@pydantic/monty-darwin-x64@1.7.0':
+    resolution: {integrity: sha512-GGT/pOVUWqrBRkuRrJ8ojQmmYLV5HTafgnCq5LjYorUuYcjUFBqhQ4F0gIPT9E69CbSxI1RdKqKoKx5D26fzpQ==}
+    engines: {node: '>= 22.18'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@pydantic/monty-linux-arm64-gnu@1.7.0':
+    resolution: {integrity: sha512-Z54x/RVqVzrfljOTKIooIfI3ecQFW97P9/ZgrtKzPoC/3omzpQp+N8fXtohDTL/lWuhdRQU40SbL9TT7N1tx5A==}
+    engines: {node: '>= 22.18'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@pydantic/monty-linux-arm64-musl@1.7.0':
+    resolution: {integrity: sha512-nhyq8UJR1lriSi0vse7Ne7RUURHLPsTaigK8F4tXpl1cxQnkQGQ4hBeaefDeKWQ+F+UI7nq/Tk1jjdNEf4cEgg==}
+    engines: {node: '>= 22.18'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@pydantic/monty-linux-x64-gnu@1.7.0':
+    resolution: {integrity: sha512-tFM9rQRa5fMHVHO+ZY7UQh9tkZTubrc5rEHpqqJxuUG7HyVywQQl34UOIw8slL7tgVtlALoIjwJ8vd2o9TKlmA==}
+    engines: {node: '>= 22.18'}
+    cpu: [x64]
+    os: [linux]
+
+  '@pydantic/monty-linux-x64-musl@1.7.0':
+    resolution: {integrity: sha512-iNpPXxEnxJg44HrWWt4nHozkQeRlvZ6fM6HZVfi3P1I1qisSh4cIL5JFQjmQhFbfuBdVGiRxLeVYSJHAqYkgHw==}
+    engines: {node: '>= 22.18'}
+    cpu: [x64]
+    os: [linux]
+
+  '@pydantic/monty-win32-x64-msvc@1.7.0':
+    resolution: {integrity: sha512-eyTkI/8xw0xxZ7tE9kz6BEZP+nT/2wduzQX1nplpvzHHFiqtfGMIKfSFH6/CeT+mh8nHY/grLNsaSgfRQ3/5ZQ==}
+    engines: {node: '>= 22.18'}
+    cpu: [x64]
+    os: [win32]
+
+  '@pydantic/monty@1.7.0':
+    resolution: {integrity: sha512-Kef0SCZ0GbNV5Ckq0KtOJuG7TW9gYXTi4ZEepYuCJuOkV98XgddoMMzoWTyJuPoMp/kywjr6w+EdZKDz/f7lXw==}
+    engines: {node: '>= 22.18'}
+
   '@types/node@24.19.4':
     resolution: {integrity: sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==}
 
@@ -193,6 +311,9 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  csv-parse@7.0.3:
+    resolution: {integrity: sha512-YFd3QM/yo17vH91L1IOZuvl09zM0zEEtdfTcOCKWcMdM++MNaQSyp09slXyFCLaPXvHstQFx/xC8myiFHSMUvw==}
 
   esbuild@0.25.12:
     resolution: {integrity: sha512-bbPBYYrtZbkt6Os6FiTLCTFxvq4tt3JKall1vRwshA3fdVztsLAatFaZobhkBC8/BrPetoa0oksYoKXoG4ryJg==}
@@ -216,6 +337,45 @@ packages:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
 snapshots:
+
+  '@bytecodealliance/jco-node-fs-darwin-arm64@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-darwin-x64@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-linux-arm64-gnu@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-linux-arm64-musl@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-linux-x64-gnu@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-linux-x64-musl@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-win32-arm64-msvc@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs-win32-x64-msvc@0.3.2':
+    optional: true
+
+  '@bytecodealliance/jco-node-fs@0.3.2':
+    optionalDependencies:
+      '@bytecodealliance/jco-node-fs-darwin-arm64': 0.3.2
+      '@bytecodealliance/jco-node-fs-darwin-x64': 0.3.2
+      '@bytecodealliance/jco-node-fs-linux-arm64-gnu': 0.3.2
+      '@bytecodealliance/jco-node-fs-linux-arm64-musl': 0.3.2
+      '@bytecodealliance/jco-node-fs-linux-x64-gnu': 0.3.2
+      '@bytecodealliance/jco-node-fs-linux-x64-musl': 0.3.2
+      '@bytecodealliance/jco-node-fs-win32-arm64-msvc': 0.3.2
+      '@bytecodealliance/jco-node-fs-win32-x64-msvc': 0.3.2
+
+  '@bytecodealliance/preview2-shim@0.31.1':
+    dependencies:
+      '@bytecodealliance/jco-node-fs': 0.3.2
 
   '@esbuild/aix-ppc64@0.25.12':
     optional: true
@@ -295,6 +455,47 @@ snapshots:
   '@esbuild/win32-x64@0.25.12':
     optional: true
 
+  '@opentelemetry/api-logs@0.222.0':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+
+  '@opentelemetry/api@1.10.0': {}
+
+  '@pydantic/monty-darwin-arm64@1.7.0':
+    optional: true
+
+  '@pydantic/monty-darwin-x64@1.7.0':
+    optional: true
+
+  '@pydantic/monty-linux-arm64-gnu@1.7.0':
+    optional: true
+
+  '@pydantic/monty-linux-arm64-musl@1.7.0':
+    optional: true
+
+  '@pydantic/monty-linux-x64-gnu@1.7.0':
+    optional: true
+
+  '@pydantic/monty-linux-x64-musl@1.7.0':
+    optional: true
+
+  '@pydantic/monty-win32-x64-msvc@1.7.0':
+    optional: true
+
+  '@pydantic/monty@1.7.0':
+    dependencies:
+      '@bytecodealliance/preview2-shim': 0.31.1
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/api-logs': 0.222.0
+    optionalDependencies:
+      '@pydantic/monty-darwin-arm64': 1.7.0
+      '@pydantic/monty-darwin-x64': 1.7.0
+      '@pydantic/monty-linux-arm64-gnu': 1.7.0
+      '@pydantic/monty-linux-arm64-musl': 1.7.0
+      '@pydantic/monty-linux-x64-gnu': 1.7.0
+      '@pydantic/monty-linux-x64-musl': 1.7.0
+      '@pydantic/monty-win32-x64-msvc': 1.7.0
+
   '@types/node@24.19.4':
     dependencies:
       undici-types: 7.24.6
@@ -304,6 +505,8 @@ snapshots:
       csstype: 3.2.4
 
   csstype@3.2.4: {}
+
+  csv-parse@7.0.3: {}
 
   esbuild@0.25.12:
     optionalDependencies:

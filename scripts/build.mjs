@@ -5,7 +5,7 @@
 //   client.js           Browser bundle wrapped in the Client loader factory
 //
 // `react` stays external in the Client bundle, so no duplicate React ships.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -41,6 +41,44 @@ const host = await bundle({
   target: ['node20'],
 });
 await writeFile(resolve(root, 'host/host.mjs'), host, 'utf8');
+
+// Self-contained Node replay bundle. Keep WASM assets next to Monty's worker.
+const portable = resolve(root, 'host/portable');
+const monty = resolve(root, 'node_modules/@pydantic/monty');
+await mkdir(resolve(portable, 'component'), { recursive: true });
+const { COMPONENT_MODULE_NAMES } =
+  await import('../node_modules/@pydantic/monty/dist/worker/componentModules.js');
+for (const file of COMPONENT_MODULE_NAMES)
+  await copyFile(resolve(monty, 'dist/worker/component', file), resolve(portable, 'component', file));
+await copyFile(
+  resolve(root, 'node_modules/@bytecodealliance/preview2-shim/dist/io/worker-thread.bundle.js'),
+  resolve(portable, 'worker-thread.bundle.js'),
+);
+await copyFile(
+  resolve(root, 'node_modules/@bytecodealliance/preview2-shim/LICENSE'),
+  resolve(portable, 'LICENSE-preview2-shim'),
+);
+await copyFile(resolve(monty, 'LICENSE'), resolve(portable, 'LICENSE-monty'));
+await copyFile(resolve(root, 'node_modules/csv-parse/LICENSE'), resolve(portable, 'LICENSE-csv-parse'));
+await writeFile(resolve(portable, 'package.json'), JSON.stringify({ type: 'module', private: true }));
+for (const [entry, output] of [
+  ['src/portable/run.ts', 'portable.mjs'],
+  [resolve(monty, 'dist/worker/nodeWorkerEntry.js'), 'nodeWorkerEntry.js'],
+]) {
+  await build({
+    absWorkingDir: root,
+    entryPoints: [entry],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    banner: {
+      js: "import { createRequire as createNodeRequire } from 'node:module';const require=createNodeRequire(import.meta.url);",
+    },
+    target: ['node22'],
+    legalComments: 'inline',
+    outfile: resolve(portable, output),
+  });
+}
 
 // Shared module for Node-side tests; the browser and Host bundle their own copy.
 const shared = await bundle({

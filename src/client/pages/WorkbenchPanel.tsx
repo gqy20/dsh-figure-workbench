@@ -1,12 +1,12 @@
 import * as React from 'react';
 import type { Translate } from '../i18n';
-import { SelectionTools } from '../components/SelectionTools';
 import {
   bootstrap,
   exportCurrent,
   resetDraft,
   saveVersion,
   closeCompare,
+  dismissMessage,
   clearSelection,
   currentVersion,
   isDirty,
@@ -29,6 +29,7 @@ import { SettingsDialog } from '../components/SettingsDialog';
 import { ImportDialog } from '../components/ImportDialog';
 import { ScriptPreviewDialog } from '../components/ScriptPreviewDialog';
 import { PanelIcon } from '../components/PanelIcon';
+import { MessageBanner } from '../components/MessageBanner';
 import { ReceiptStrip } from '../components/ReceiptStrip';
 import { ReceiptDialog } from '../components/ReceiptDialog';
 import { ExportDialog } from '../components/ExportDialog';
@@ -115,9 +116,9 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
           <button type="button" className="dshfw-btn dshfw-btn-sm dshfw-btn-quiet" disabled={state.busy !== null} onClick={resetDraft}>{t('action.reset')}</button>
           <button type="button" className="dshfw-btn dshfw-btn-sm dshfw-btn-primary" disabled={state.busy !== null} onClick={() => void saveVersion()}>{t('action.save')}</button>
         </> : null}
-        {version !== null ? <button type="button" className="dshfw-btn dshfw-btn-sm" disabled={state.busy !== null} title={dirty ? t('export.saveFirst') : t('action.export')} onClick={() => void exportCurrent()}>{t('action.export')}</button> : null}
-        <button type="button" className="dshfw-btn dshfw-btn-sm" onClick={() => openSettings('project')}>
-          {t('project.settings')}
+        {version !== null ? <button type="button" className="dshfw-btn dshfw-btn-sm" disabled={state.busy !== null} title={dirty ? t('export.saveFirst') : t('action.export')} onClick={() => void exportCurrent()}>{dirty ? t('export.savedVersion', { id:version.id }) : t('action.export')}</button> : null}
+        <button type="button" className="dshfw-icon-action" aria-label={t('project.settings')} title={t('project.settings')} onClick={() => openSettings('project')}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 7h6m4 0h6M4 17h9m4 0h3"/><circle cx="12" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
         </button>
       </header>
 
@@ -196,7 +197,7 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
             <div className="dshfw-figure-card">
               <div className="dshfw-figure-head">
                 <span className="dshfw-figure-title">
-                  {version?.id} · {version?.title}
+                  <small>{version?.id}</small>{version?.title}
                 </span>
                 {dirty && !processView ? <span className="dshfw-figure-note">{t('status.preview')}</span> : null}
                 <span className="dshfw-figure-head-spacer" />
@@ -212,11 +213,10 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
               </div>
               <div className="dshfw-plot-slot"><FigureCanvas
                 {...figureProps}
-                width={processView ? 640 : undefined}
-                height={processView ? 490 : undefined}
+                width={720}
+                height={510}
                 selected={state.selected}
                 caption={savedView?.name}
-                tools={processView ? undefined : <SelectionTools t={t} />}
                 {...(!processView ? {
                   onClearSelection: clearSelection,
                   onSelectSample: selectSample,
@@ -259,8 +259,9 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
               </button>
             ))}
           </div>
-          {state.tab === 'instructions' ? <InstructionPanel t={t} /> : null}
-          {state.tab === 'versions' ? <VersionsPanel t={t} /> : null}
+          {!state.importOpen && !state.settings.open && <MessageBanner message={state.message} t={t} onDismiss={dismissMessage} />}
+          <InstructionPanel key={state.projectId} t={t} />
+          {state.tab === 'versions' ? <VersionsPanel t={t} draftDirty={dirty} /> : null}
           {state.tab === 'process' ? <ProcessPanel key={bundle?.project.id + String(version?.id)} t={t} summary={receiptSummary} onReceipt={() => setReceiptOpen(true)} onFiles={() => setExportOpen(true)} /> : null}
         </aside>
       </div>

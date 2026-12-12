@@ -118,7 +118,10 @@ function figureOf(bundle: ProjectBundle): FigureSpec {
 
 function selectFor(bundle: ProjectBundle, figure: FigureSpec): SelectedObject {
   const keep = state.selected;
-  if (keep.kind === 'sample' && figure.annotations[keep.sampleId] !== undefined) return keep;
+  if (bundle.project.id !== state.projectId) return { kind: 'none' };
+  if (keep.kind === 'group' && bundle.project.groupOrder.includes(keep.group)) return keep;
+  if (keep.kind === 'sample' && !figure.exclude.includes(keep.sampleId) &&
+    bundle.current?.receipt.samples.some(row => row.sampleId === keep.sampleId && row.group === keep.group && !row.excluded)) return keep;
   return { kind: 'none' };
 }
 
@@ -137,6 +140,7 @@ function applyBundle(bundle: ProjectBundle, extra: Partial<WorkbenchState> = {})
     preview: null,
     busy: null,
     model: bundle.model,
+    message: null,
     ...extra,
   });
 }
@@ -216,11 +220,11 @@ export function setSelected(selected: SelectedObject): void {
 }
 
 export function selectSample(sampleId: string, group: string): void {
-  patch({ selected: { kind: 'sample', sampleId, group } });
+  patch({ tab: 'instructions', selected: { kind: 'sample', sampleId, group } });
 }
 
 export function selectGroup(group: string): void {
-  patch({ selected: { kind: 'group', group } });
+  patch({ tab: 'instructions', selected: { kind: 'group', group } });
 }
 
 export function clearSelection(): void {
@@ -336,9 +340,7 @@ export async function openVersion(versionId: string): Promise<void> {
   patch({ busy: 'version' });
   try {
     const result = await api.activateVersion(bundle.project.id, versionId);
-    applyBundle(result, {
-      message: { kind: 'success', text: `已打开 ${versionId}，从这里继续修改会保留原分支。` },
-    });
+    applyBundle(result);
   } catch (error) {
     fail(error);
   }
@@ -467,7 +469,7 @@ export function closeCompare(): void {
 }
 
 export function openSettings(tab: SettingsTab = 'project', hook: string | null = null): void {
-  patch({ settings: { open: true, tab, hook } });
+  patch({ settings: { open: true, tab, hook }, message: null });
 }
 
 export function closeSettings(): void {

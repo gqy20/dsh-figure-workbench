@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { MessageBanner } from './MessageBanner';
+import { dismissMessage } from '../store';
 import type { Translate } from '../i18n';
 import type { EvidenceRecord, EvidenceStatus, Project } from '../../shared/types';
 import { closeSettings, saveConfig, setSettingsTab, useWorkbench } from '../store';
@@ -88,6 +90,7 @@ export function SettingsDialog({ t }: SettingsDialogProps): React.ReactElement |
             {t('action.close')}
           </button>
         </div>
+        <MessageBanner message={state.message?.kind === 'error' ? state.message : null} t={t} onDismiss={dismissMessage} />
         <div className="dshfw-modal-body">
           <div className="dshfw-settings">
             <div className="dshfw-settings-nav" role="tablist" aria-label={t('settings.title')}>

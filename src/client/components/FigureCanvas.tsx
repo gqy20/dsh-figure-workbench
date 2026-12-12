@@ -24,7 +24,6 @@ export interface FigureCanvasProps {
   width?: number;
   height?: number;
   caption?: string;
-  tools?: React.ReactNode;
   onClearSelection?: () => void;
   onSelectSample?: (sampleId: string, group: string) => void;
   onSelectGroup?: (group: string) => void;
@@ -137,10 +136,6 @@ export function FigureCanvas(props: FigureCanvasProps): React.ReactElement {
 
   const selectedSample = selected.kind === 'sample' ? selected.sampleId : undefined;
   const selectedGroup = selected.kind === 'group' ? selected.group : undefined;
-
-  const point = layout.points.find(item => item.sampleId === selectedSample && !item.excluded);
-  const groupAnchor = layout.groups.find(item => item.group === selectedGroup);
-  const anchor = point ?? (groupAnchor ? { x: groupAnchor.center, y: layout.plot.y + layout.plot.height } : null);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
@@ -266,7 +261,7 @@ export function FigureCanvas(props: FigureCanvasProps): React.ReactElement {
               role={onSelectSample ? 'button' : undefined}
               tabIndex={onSelectSample ? 0 : undefined}
               aria-label={label}
-              aria-pressed={isSelected}
+              aria-pressed={onSelectSample ? isSelected : undefined}
               onClick={() => onSelectSample?.(point.sampleId, point.group)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -280,7 +275,7 @@ export function FigureCanvas(props: FigureCanvasProps): React.ReactElement {
                   <circle cx={point.x} cy={point.y} r={12} fill="rgba(0,0,0,0)" pointerEvents="all" />
                   <circle className="dshfw-focus-ring" cx={point.x} cy={point.y} r={9} />
                   {isSelected ? <circle cx={point.x} cy={point.y} r={8.5} fill="none" stroke="#111827" strokeWidth={2} /> : null}
-                  {isSelected && !figure.annotations[point.sampleId] && !props.tools ? <text x={point.x + 13} y={point.y + 4} fontFamily={FONT} fontSize={12} fill={INK} stroke="white" strokeWidth={3} paintOrder="stroke">{point.sampleId}</text> : null}
+                  {isSelected && !figure.annotations[point.sampleId] ? <text x={point.x + 13} y={point.y + 4} fontFamily={FONT} fontSize={12} fill={INK} stroke="white" strokeWidth={3} paintOrder="stroke">{point.sampleId}</text> : null}
                   <Marker shape={point.shape} x={point.x} y={point.y} color={point.color} />
                 </>
               )}
@@ -324,11 +319,6 @@ export function FigureCanvas(props: FigureCanvasProps): React.ReactElement {
           </g>
         )}
       </svg>
-      {props.tools && anchor ? <div className="dshfw-context-anchor" key={selectedSample ?? selectedGroup} style={{
-        left: `clamp(min(108px, 50%), ${anchor.x / layout.width * 100}%, max(50%, calc(100% - 108px)))`,
-        top: `${(anchor.y - 52) / (layout.height - 52) * 100}%`,
-        transform: point && anchor.y < layout.plot.y + 40 ? 'translate(-50%, 12px)' : 'translate(-50%, calc(-100% - 12px))',
-      }}>{props.tools}</div> : null}
     </div>
   );
 }

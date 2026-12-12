@@ -1,7 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { resolveSelection, analyze, deliver, log, readOutput, planOf, validate, workDir } from './research.js';
+import {
+  resolveSelection,
+  analyze,
+  deliver,
+  log,
+  readOutput,
+  planOf,
+  revision,
+  validate,
+  workDir,
+} from './research.js';
 import type { Plan, Research, Revision } from '../shared/research.js';
 import { capabilities } from './runtime.js';
 import { PACKAGE_ROOT } from './paths.js';
@@ -152,7 +162,15 @@ export class AgentBridge {
       }
     }
   }
-  async ask(p: Research, base: Revision | undefined, selection: unknown, prompt: string, mode?: Plan['mode']) {
+  async ask(
+    p: Research,
+    base: Revision | undefined,
+    selection: unknown,
+    prompt: string,
+    mode?: Plan['mode'],
+    draft?: Plan,
+    compare: string[] = [],
+  ) {
     if (!prompt?.trim() || prompt.length > 6000) throw Error('请输入分析要求，最多 6000 字');
     const selected = await resolveSelection(p, base, selection);
     const ids = selected.map((o) => o.id);
@@ -160,8 +178,42 @@ export class AgentBridge {
       for (let start = 0; start < ids.length; start += 500) {
         await log(p.id, 'selection.bound', JSON.stringify(ids.slice(start, start + 500)), base.id);
       }
-    const requestedMode = mode ?? base?.plan.mode ?? 'light';
-    let projectDraft: Plan | undefined;
+    // A follow-up may revise or explain a pending proposal. It must never approve it.
+    let projectDraft = draft === undefined ? undefined : planOf(draft);
+    if (projectDraft) {
+      if (projectDraft.mode !== 'full') throw Error('只能继续修改待确认的科研方案');
+      projectDraft.exclusions = base?.plan.exclusions;
+    }
+    const requestedMode = projectDraft?.mode ?? mode ?? 'auto';
+    if (
+      !Array.isArray(compare) ||
+      compare.length > 3 ||
+      new Set(compare).size !== compare.length ||
+      compare.some((id) => typeof id !== 'string' || !id || id === base?.id) ||
+      (compare.length && !base)
+    )
+      throw Error('无效的对比版本');
+    const comparison = [];
+    if (compare.length && base) {
+      await log(p.id, 'comparison.bound', JSON.stringify([base.id, ...compare]), base.id);
+      for (const id of [base.id, ...compare]) {
+        const version = revision(p, id)!;
+        const output = await readOutput(p, version);
+        comparison.push({
+          version: id,
+          title: version.plan.title,
+          kind: version.plan.kind,
+          objects: version.count,
+          included: output.rows.length - version.dropped,
+          dropped: version.dropped,
+          analysis: output.analysis,
+          exclusions: version.plan.exclusions?.map((step) => ({
+            count: step.records.length,
+            reason: step.reason,
+          })),
+        });
+      }
+    }
     let current = base,
       path = '',
       count = 0,
@@ -179,6 +231,8 @@ export class AgentBridge {
     const skill = await readFile(join(PACKAGE_ROOT, 'skills', 'scientific-plotting', 'SKILL.md'), 'utf8');
     const context = {
       requestedMode,
+      pendingPlan: projectDraft && { ...projectDraft, exclusions: undefined },
+      comparison,
       capabilities: capabilities(),
       files: p.files.map((f) => f.name),
       profiles: p.profiles,
@@ -263,7 +317,7 @@ export class AgentBridge {
             if (++count > 5) throw Error('本轮重试次数已达上限，请汇报问题');
             const plan = planOf(JSON.parse(s));
             if (plan.mode === 'full') {
-              if (!capabilities().uv) throw Error('完整科研模式需要 Windows 与 uv，请说明当前环境限制');
+              if (!capabilities().full) throw Error('完整科研模式需要 Windows 与 uv，请说明当前环境限制');
               projectDraft = { ...plan, exclusions: current?.plan.exclusions };
               await log(
                 p.id,
@@ -274,7 +328,7 @@ export class AgentBridge {
                   JSON.stringify(plan.dependencies),
                 current?.id,
               );
-              return '草案已提交，等待研究者在处理脚本页确认。尚未安装依赖、运行或留版。';
+              return '草案已提交，等待研究者在分析记录页确认。尚未安装依赖、运行或留版。';
             }
             if (projectDraft || requestedMode === 'full') throw Error('完整科研模式需要 mode=full 的脚本草案');
             current = await analyze(p, current?.id ?? '', plan, 'DSH Agent', signal);

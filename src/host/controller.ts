@@ -66,6 +66,8 @@ export class ResearchController {
             body.points,
             String(body.prompt ?? ''),
             body.mode === 'full' || body.mode === 'light' ? body.mode : undefined,
+            body.projectDraft,
+            body.compare,
           ));
         } catch (error) {
           await log(id, 'agent.failed', String(error), version);

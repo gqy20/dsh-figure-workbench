@@ -97,7 +97,15 @@ export function InteractivePlot({ view, selected, select, brush, edit, onBrushEn
         }
       }}
     >
-      <img draggable={false} alt={view.version?.plan.title} src={'data:image/svg+xml;base64,' + view.svg} />
+      <img
+        onLoad={({ currentTarget: img }) => {
+          if (img.naturalHeight)
+            img.parentElement?.style.setProperty('--fw-aspect', String(img.naturalWidth / img.naturalHeight));
+        }}
+        draggable={false}
+        alt={view.version?.plan.title}
+        src={'data:image/svg+xml;base64,' + view.svg}
+      />
       {!!lines.length && (
         <svg className="fw-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {lines.map(([name, line]) => (

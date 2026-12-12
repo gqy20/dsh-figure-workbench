@@ -75,7 +75,7 @@ export function Properties({
       )}
       <p>
         {dirty
-          ? '当前画布仍为已保存版本。运行时会一并应用处理脚本中的草稿。'
+          ? '应用修改后生成新版本，当前图形保留。'
           : '修改显示文字或颜色会生成新版本，原始字段和数值保持不变。'}
       </p>
       {dirty && (
@@ -95,17 +95,23 @@ export function SelectedList({
   view,
   select,
   toggle,
+  locate,
 }: {
   points: Point[];
   view: View;
   select: (id: string) => void;
+  locate: () => void;
   toggle: (id: string) => void;
 }) {
   const [limit, setLimit] = React.useState(30);
   return (
     <>
-      <h3>已选 {points.length} 个对象</h3>
-      <p>共 {points.reduce((n, p) => n + p.records.length, 0)} 条来源。点击对象查看原始记录。</p>
+      <div className="fw-row">
+        <h3>已选 {points.length} 个对象</h3>
+        <button className="fw-link" onClick={locate}>
+          定位原表
+        </button>
+      </div>
       <div className="fw-picks">
         {points.slice(0, limit).map((p) => {
           const name = (p.records.length === 1 && view.output!.rows[p.records[0] - 1].raw.sample_id) || p.id;

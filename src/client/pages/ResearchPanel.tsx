@@ -3,16 +3,18 @@ import { ControlIcon } from '../components/ControlIcon';
 import { request } from '../api';
 import { STYLES } from '../styles';
 import { RESEARCH_STYLES } from '../researchStyles';
+import { VersionComparison } from '../components/VersionComparison';
 import { InteractivePlot } from '../components/InteractivePlot';
 import { Properties, SelectedList } from '../components/Properties';
 import type { Caption } from '../../shared/research';
-import { RuntimeChoice, ProjectScript, SavedEnvironment } from '../components/RuntimeEditor';
+import { AnalysisRecord, SavedEnvironment } from '../components/AnalysisRecord';
 import { Composer } from '../components/Composer';
 import { DataRecords, SourceInspector, SourceName, UnmatchedRecords } from '../components/SourceInspector';
 import { PanelIcon } from '../components/PanelIcon';
 import { initialPlan, defaultPolicy, type View, type Plan } from '../../shared/research';
 
-const tabs = ['图形', '数据', '处理脚本', '版本', '规则', '过程'] as const;
+const tabs = ['图形', '数据', '分析记录', '版本', '规则', '过程'] as const;
+type DataTab = '原始记录' | '转换结果' | '未纳入' | '文件信息';
 type Tab = (typeof tabs)[number];
 const call = (method: string, body: unknown) => request<View>('/research/' + method, 'POST', body);
 function asFile(file: File) {
@@ -25,16 +27,23 @@ function asFile(file: File) {
 }
 export function ResearchPanel({ classic }: { classic: () => void }) {
   const [view, setView] = React.useState<View>({ agent: '', projects: [], log: [] });
-  const [other, setOther] = React.useState<View>();
+  const [others, setOthers] = React.useState<View[]>([]);
   const [tab, setTab] = React.useState<Tab>('图形');
   const [ids, setIds] = React.useState<string[]>([]);
+  const [dataTab, setDataTab] = React.useState<DataTab>('原始记录');
+  const [locateRequest, requestLocation] = React.useReducer((n: number) => n + 1, 0);
+  function openData(section: DataTab) {
+    // A second locate action must jump back even if the user paged away in the same table.
+    if (section === '原始记录') requestLocation();
+    setDataTab(section);
+    setTab('数据');
+  }
   const [record, focusRow] = React.useState<number>();
   const [trialReason, setTrialReason] = React.useState<string>();
   const [brush, setBrush] = React.useState(false);
   const [field, setField] = React.useState<Caption | 'series'>();
   const [series, setSeries] = React.useState<string>();
   const [missing, setMissing] = React.useState<number[]>([]);
-  const omitted = React.useMemo(() => new Set(missing), [missing]);
   const [plan, setPlan] = React.useState<Plan>();
   const [policy, setPolicy] = React.useState(defaultPolicy);
 
@@ -48,6 +57,16 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
   const p = view.project,
     v = view.version,
     out = view.output;
+  const dataTabs: DataTab[] = ['原始记录'];
+  if (v) dataTabs.push('转换结果');
+  if (out?.dropped?.length) dataTabs.push('未纳入');
+  dataTabs.push('文件信息');
+  const projectNames = new Set<string>();
+  const duplicateNames = new Set<string>();
+  for (const project of view.projects) {
+    if (projectNames.has(project.name)) duplicateNames.add(project.name);
+    projectNames.add(project.name);
+  }
   const selected = React.useMemo(() => new Set(ids), [ids]);
   const points = React.useMemo(() => out?.points?.filter((o) => selected.has(o.id)) ?? [], [out, selected]);
   const chosen = points.length === 1 ? points[0] : undefined;
@@ -106,17 +125,10 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
     setTrialReason(undefined);
     setMissing([]);
   }, [tab]);
-  const compareRef = React.useRef<HTMLDivElement>(null);
-  React.useLayoutEffect(() => {
-    if (other) compareRef.current?.scrollTo(0, 0);
-  }, [other]);
-  const sameCode =
-    !!other?.version &&
-    ['mode', 'script', 'dependencies', 'map', 'reduce', 'analysis'].every(
-      (key) =>
-        JSON.stringify(v?.plan[key as keyof Plan]) === JSON.stringify(other.version!.plan[key as keyof Plan]),
-    );
-  const [dirty, setDirty] = React.useState(false);
+  const comparing = others.length > 0;
+  const [pending, setPending] = React.useState(false);
+  const [editing, setDirty] = React.useState(false);
+  const dirty = editing || pending;
   const [rulesDirty, setRulesDirty] = React.useState(false);
   const ctx = { id: p?.id, version: v?.id };
   const messages = view.log.filter((e) => ['assistant', 'user', 'agent.failed'].includes(e.event));
@@ -126,7 +138,37 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
     if (el) el.scrollTop = sidebar === 'messages' ? el.scrollHeight : 0;
   }, [draftKey, sidebar, view.log.length]);
   const stop = () => call('cancel', ctx).catch((e) => setError(e.message));
-  const canLeave = () => !(dirty || rulesDirty) || window.confirm('放弃尚未运行的脚本或未保存的规则？');
+  const canLeave = () => !(dirty || rulesDirty) || window.confirm('放弃待确认的方案或未保存的修改？');
+  async function addComparison(version: string) {
+    if (
+      busy ||
+      !p ||
+      !v ||
+      others.length >= 3 ||
+      v.id === version ||
+      others.some((o) => o.version?.id === version)
+    )
+      return;
+    setBusy('compare');
+    setError('');
+    try {
+      const data = await call('view', { id: p.id, version });
+      if (data.project?.id !== p.id || !data.output || data.version?.id !== version)
+        throw Error('未能读取该版本');
+      setOthers((old) => [...old, data]);
+      setMissing([]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+  const composer = React.useRef<HTMLDivElement>(null);
+  function compose(text?: string) {
+    setSidebar('messages');
+    if (text && !prompt) setPrompt(text);
+    composer.current?.querySelector('textarea')?.focus();
+  }
   async function run(action: string, extra: Record<string, unknown> = {}, next?: Tab) {
     if (busy) return;
     setError('');
@@ -134,22 +176,25 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
     try {
       const data = await call(action, { ...ctx, ...extra });
 
-      setView(data);
+      setView(
+        action === 'ask' && data.log.some((e) => e.event === 'assistant' && e.message === data.note)
+          ? { ...data, note: '' }
+          : data,
+      );
       if (['view', 'import', 'run', 'ask', 'trial'].includes(action)) {
         setPlan(
-          data.projectDraft ??
-            (action === 'ask' && v?.id === data.version?.id
-              ? plan
-              : (data.version?.plan ?? (data.project ? initialPlan(data.project.profiles[0]) : undefined))),
+          data.projectDraft ?? (action === 'ask' && v?.id === data.version?.id ? plan : data.version?.plan),
         );
         if (action !== 'ask' || v?.id !== data.version?.id) {
           select([]);
+          setDataTab('原始记录');
           setBrush(false);
         }
         setSidebar(action === 'ask' || !data.version ? 'messages' : 'source');
         setReason('');
-        setOther(action === 'trial' ? view : undefined);
-        setDirty(!!data.projectDraft);
+        if (action !== 'ask' || v?.id !== data.version?.id) setOthers(action === 'trial' ? [view] : []);
+        setDirty(false);
+        setPending(!!data.projectDraft);
         if (data.project) localStorage.setItem('dshfw-research', data.project.id);
       }
       if (action === 'ask') setPrompt('');
@@ -162,8 +207,9 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
         setPolicy({ ...data.project.policy, check: data.proposal });
         setRulesDirty(true);
         setTab('规则');
-      } else if (data.projectDraft) setTab('处理脚本');
-      else if (next) setTab(next);
+      } else if (data.projectDraft) setTab('分析记录');
+      else if (action === 'ask' && data.version?.id === v?.id) setTab(tab);
+      else if (next) setTab(next === '图形' && !data.version ? '数据' : next);
     } catch (e) {
       setError(String((e as Error).message));
     } finally {
@@ -177,7 +223,11 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
       .then((data) => {
         setView(data);
         if (data.project) {
-          setPlan(data.version?.plan ?? initialPlan(data.project.profiles[0]));
+          setPlan(data.version?.plan);
+          if (!data.version) {
+            setTab('数据');
+            setSidebar('messages');
+          }
           setPolicy(data.project.policy);
         }
       })
@@ -203,7 +253,11 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
     }
   }
   const importButton = (
-    <button className="dshfw-btn" disabled={!!busy} onClick={() => input.current?.click()}>
+    <button
+      className={p ? 'dshfw-btn' : 'dshfw-btn dshfw-btn-primary'}
+      disabled={!!busy}
+      onClick={() => input.current?.click()}
+    >
       <svg
         width="16"
         height="16"
@@ -226,27 +280,39 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
   const needsRuntime = full && view.capabilities?.full === false;
   const canTrial = !(v?.plan.mode === 'full' && view.capabilities?.full === false);
   const discard = () => {
-    setPlan(v?.plan ?? initialPlan(p!.profiles[0]));
+    setPlan(v?.plan);
+    setPending(false);
+    if (!v) setTab('数据');
     setDirty(false);
   };
+  const quickPlot = p && !v && !pending && (
+    <button
+      className="fw-link"
+      disabled={!!busy || rulesDirty}
+      title="按首张表的字段自动绘图，不向模型发送数据"
+      onClick={() => run('run', { plan: initialPlan(p.profiles[0]) }, '图形')}
+    >
+      本地快速绘图
+    </button>
+  );
   const execute = (
     <button
       className="dshfw-btn dshfw-btn-primary"
-      disabled={!!busy || rulesDirty || (needsRuntime && tab === '处理脚本')}
+      disabled={!!busy || rulesDirty || (needsRuntime && tab === '分析记录')}
       onClick={() =>
-        full && tab !== '处理脚本'
-          ? setTab('处理脚本')
+        full && tab !== '分析记录'
+          ? setTab('分析记录')
           : run(
               'run',
               {
-                plan: full ? { ...plan, dependencies: plan?.dependencies?.filter((d) => d.trim()) } : plan,
+                plan,
                 approveFull: full,
               },
               '图形',
             )
       }
     >
-      {full ? (tab === '处理脚本' ? '确认运行并留版' : '核对科研脚本') : '运行并留版'}
+      {full ? (tab === '分析记录' ? '确认运行并留版' : '核对科研脚本') : '运行并留版'}
     </button>
   );
   return (
@@ -278,9 +344,12 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
       />
       <header className="dshfw-header">
         <span className="dshfw-brand-icon">
-          <PanelIcon size={18} />
+          <PanelIcon size={20} />
         </span>
         <b>交互改图</b>
+        <span className="fw-path" aria-hidden="true">
+          /
+        </span>
         <select
           className="dshfw-select"
           aria-label="科研项目"
@@ -291,29 +360,31 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
           <option value="">选择项目</option>
           {view.projects.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.name} · {item.id.slice(-4)}
+              {item.name}
+              {duplicateNames.has(item.name) && ' · ' + item.id.slice(-4)}
             </option>
           ))}
         </select>
-        {importButton}
-        {builtin && (
-          <span className="fw-context" title="未检测到 uv，已启用内置 Monty。可导入 CSV、TSV、JSON 和 JSONL。">
-            内置轻量模式
-          </span>
-        )}
+        {p && importButton}
         <span className="dshfw-header-spacer" />
-        <button
-          disabled={!!busy || statsUnavailable}
-          title={statsUnavailable ? '分组统计需要 Python 3 或 uv' : undefined}
-          className="dshfw-btn dshfw-btn-quiet"
-          onClick={() => canLeave() && classic()}
-        >
-          分组统计
-        </button>
+        {!statsUnavailable && (
+          <button
+            disabled={!!busy}
+            className="dshfw-btn dshfw-btn-quiet"
+            onClick={() => canLeave() && classic()}
+          >
+            分组统计
+          </button>
+        )}
         {v && (
           <button
-            className="dshfw-btn dshfw-btn-primary"
+            className="dshfw-btn fw-export"
             disabled={!!busy || dirty || rulesDirty}
+            title={
+              dirty || rulesDirty
+                ? '请先确认方案、应用修改或保存规则'
+                : '导出包含原始文件、分析记录和规则，分享前请核对'
+            }
             onClick={() => run('export')}
           >
             <svg
@@ -341,7 +412,7 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
               : busy === 'run' && full
                 ? '正在准备项目环境并运行科研脚本，首次解析依赖可能需要几分钟…'
                 : '正在处理，请稍候…'
-            : error || view.path || view.note}
+            : error || (view.path ? '导出包含原始文件，分享前请核对。\n' + view.path : view.note)}
 
           {!busy && (
             <button
@@ -361,87 +432,88 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
           <div>
             <PanelIcon size={38} />
             <h2>从原始数据开始</h2>
-            <p>拖入一份或多份数据，查看字段，再让 DSH Agent 清洗和绘图。</p>
+            <p>拖入表格，让 Agent 清洗和绘图，再点选图上的数据查看来源。</p>
             {importButton}
-            <p>{builtin ? 'CSV · TSV · JSON · JSONL' : 'CSV · TSV · XLSX 多工作表 · JSON · JSONL'}</p>
-            {builtin ? (
-              <>
-                <p>未检测到 uv，已启用内置分析。Excel 工作表可另存为 CSV 后导入。</p>
-                <button
-                  disabled={!!busy}
-                  className="dshfw-btn dshfw-btn-quiet"
-                  onClick={() => run('import', { example: true }, '处理脚本')}
-                >
-                  试用第九课数据 <ControlIcon name="forward" />
-                </button>
-              </>
-            ) : (
-              <button className="dshfw-btn dshfw-btn-quiet" onClick={classic}>
-                打开第九课示例与分组统计 <ControlIcon name="forward" />
-              </button>
-            )}
+            <small>
+              {builtin
+                ? '支持 CSV、TSV、JSON 和 JSONL。Excel 请先另存为 CSV。'
+                : '支持 CSV、TSV、XLSX 多工作表、JSON 和 JSONL。'}
+            </small>
+            <button
+              disabled={!!busy}
+              className="dshfw-btn dshfw-btn-quiet"
+              onClick={() => run('import', { example: true }, '数据')}
+            >
+              试用第九课数据 <ControlIcon name="forward" />
+            </button>
           </div>
         </div>
       ) : (
         <div className="fw-body">
           <main>
-            <nav>
-              {tabs.map((t) => (
-                <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-                  {t}
-                  {(t === '处理脚本' && dirty) || (t === '规则' && rulesDirty) ? ' •' : ''}
-                </button>
-              ))}
+            <nav aria-label="工作区">
+              {tabs
+                .filter((t) => !!plan || !['图形', '分析记录', '版本'].includes(t))
+                .map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={tab === t}
+                    onClick={() => {
+                      setTab(t);
+                      if (t === '分析记录') setSidebar('messages');
+                    }}
+                  >
+                    {t}
+                    {(t === '分析记录' && dirty) || (t === '规则' && rulesDirty) ? ' •' : ''}
+                  </button>
+                ))}
               <span className="dshfw-header-spacer" />
-              <strong>{v?.id ?? '原始数据'}</strong>
+              {tab === '图形' && v && out && (
+                <div className="fw-tools">
+                  {points.length > 0 &&
+                    canTrial &&
+                    points.length < v.count &&
+                    !dirty &&
+                    !rulesDirty &&
+                    trialReason === undefined && (
+                      <button className="fw-link" disabled={!!busy} onClick={() => setTrialReason('')}>
+                        排除试算
+                      </button>
+                    )}
+                  <div className="fw-modes" role="group" aria-label="选择工具">
+                    <button
+                      title="点选，按住 Shift 多选"
+                      aria-label="点选"
+                      aria-pressed={!brush}
+                      onClick={() => setBrush(false)}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 20 20">
+                        <path d="M4 3l12 7-6 1-3 6z" />
+                      </svg>
+                      <span>点选</span>
+                    </button>
+                    <button
+                      title="拖动框选，按住 Shift 追加"
+                      aria-label="框选"
+                      aria-pressed={brush}
+                      onClick={() => setBrush(!brush)}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 20 20">
+                        <rect x="2" y="4" width="16" height="12" rx="2" strokeDasharray="3 2" />
+                      </svg>
+                      <span>框选</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </nav>
-            <section className="fw-content" ref={compareRef} key={tab}>
+            <section
+              className={'fw-content' + (tab === '图形' && v && out ? ' fw-canvas' : '')}
+              key={tab === '版本' && comparing ? 'compare' : tab}
+            >
               {tab === '图形' &&
                 (v && out ? (
                   <>
-                    <div className="fw-tools">
-                      <div>
-                        <button aria-pressed={!brush} onClick={() => setBrush(false)}>
-                          <svg aria-hidden="true" viewBox="0 0 20 20">
-                            <path d="M4 3l12 7-6 1-3 6z" />
-                          </svg>
-                          点选
-                        </button>
-                        <button aria-pressed={brush} onClick={() => setBrush(!brush)}>
-                          <svg aria-hidden="true" viewBox="0 0 20 20">
-                            <rect x="2" y="4" width="16" height="12" rx="2" strokeDasharray="3 2" />
-                          </svg>
-                          框选
-                        </button>
-                      </div>
-                      <small>
-                        {brush
-                          ? '拖动选择对象，Shift 可追加'
-                          : points.length
-                            ? '已选 ' + points.length + ' 个对象'
-                            : 'Shift 多选'}
-                      </small>
-                      {points.length > 0 && (
-                        <button className="fw-link" onClick={() => setTab('数据')}>
-                          定位原表
-                        </button>
-                      )}
-                      {points.length > 0 &&
-                        canTrial &&
-                        points.length < v.count &&
-                        !dirty &&
-                        !rulesDirty &&
-                        trialReason === undefined && (
-                          <button className="fw-link" disabled={!!busy} onClick={() => setTrialReason('')}>
-                            排除试算
-                          </button>
-                        )}
-                      {dirty && (
-                        <button className="fw-link" onClick={() => setTab('处理脚本')}>
-                          有未运行的修改
-                        </button>
-                      )}
-                    </div>
                     {trialReason !== undefined && (
                       <fieldset className="fw-trial" disabled={!!busy}>
                         <div className="fw-row">
@@ -481,98 +553,114 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                         </div>
                       </fieldset>
                     )}
-                    {!out.regions && (
-                      <p>此版本未记录完整点击区域。可通过「处理脚本」运行并留版，生成可交互的新图。</p>
-                    )}
-                    <InteractivePlot
-                      view={view}
-                      selected={selected}
-                      select={select}
-                      brush={brush}
-                      onBrushEnd={() => setBrush(false)}
-                      edit={changeField}
-                    />
-                    <section className="fw-result" aria-label="绘图摘要">
+                    {!out.regions && <p>此版本未记录完整点击区域。可请 Agent 按原方案重绘并留版。</p>}
+                    <div className="fw-stage">
+                      {' '}
+                      <InteractivePlot
+                        view={view}
+                        selected={selected}
+                        select={select}
+                        brush={brush}
+                        onBrushEnd={() => setBrush(false)}
+                        edit={changeField}
+                      />
+                    </div>
+                    <section className="fw-summary" aria-label="绘图摘要">
+                      {out.analysis && (
+                        <dl className="fw-analysis">
+                          {Object.entries(out.analysis).map(([k, value]) => (
+                            <div key={k}>
+                              <dt>{k}</dt>
+                              <dd>{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
                       <div className="fw-row">
                         <div className="fw-metrics">
-                          <span>
-                            <b>{v.count}</b> 个对象
-                          </span>
+                          {v.count !== out.rows.length - v.dropped && (
+                            <span>
+                              <b>{v.count}</b> 个对象
+                            </span>
+                          )}
                           <span>
                             <b>{out.rows.length - v.dropped}</b> 条纳入
                           </span>
-                          <span>
-                            <b>{v.dropped}</b> 条未纳入
-                          </span>
+                          {v.dropped > 0 && (
+                            <button
+                              className="fw-link"
+                              title="核对未纳入记录"
+                              onClick={() => openData('未纳入')}
+                            >
+                              {view.review ? '已复核' : '核对'} {v.dropped} 条未纳入记录{' '}
+                              <ControlIcon name="forward" />
+                            </button>
+                          )}
                         </div>
-                        {v.dropped > 0 && (
-                          <button className="dshfw-btn" onClick={() => setTab('数据')}>
-                            核对未纳入记录
-                          </button>
+                        {v.verdict === true ? (
+                          <span className="fw-verdict">
+                            <svg
+                              width="16"
+                              height="16"
+                              aria-hidden="true"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              viewBox="0 0 20 20"
+                            >
+                              <circle cx="10" cy="10" r="8" />
+                              <path d="m6 10 3 3 5-6" strokeLinejoin="round" strokeLinecap="round" />
+                            </svg>
+                            脚本检查通过
+                          </span>
+                        ) : (
+                          <span className="fw-verdict is-error">{v.verdict}</span>
                         )}
                       </div>
-                      {Object.entries(out.analysis ?? {}).map(([k, value]) => (
-                        <div key={k}>
-                          <b>{k}</b>　{value}
-                        </div>
-                      ))}
-                      {v.verdict === true ? (
-                        <span className="fw-verdict">
-                          <svg
-                            width="16"
-                            height="16"
-                            aria-hidden="true"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.6"
-                            viewBox="0 0 20 20"
-                          >
-                            <circle cx="10" cy="10" r="8" />
-                            <path d="m6 10 3 3 5-6" strokeLinejoin="round" strokeLinecap="round" />
-                          </svg>
-                          脚本检查通过
-                        </span>
-                      ) : (
-                        <span className="fw-verdict is-error">{v.verdict}</span>
-                      )}
                     </section>
-
-                    <small>正式导出包含原始文件、处理脚本和规则，请核对后再对外分享。</small>
                   </>
                 ) : (
                   <>
-                    <h3>还没有生成图形</h3>
-                    <p>向右侧 Agent 描述任务，或检查自动拟定的处理脚本。</p>
-                    <button className="dshfw-btn" onClick={() => setTab('处理脚本')}>
-                      查看处理脚本
+                    <h3>分析方案待确认</h3>
+                    <button className="fw-link" onClick={() => setTab('分析记录')}>
+                      查看方案
                     </button>
                   </>
                 ))}
               {tab === '数据' && out && (
                 <>
-                  <div className="fw-row">
-                    <h3>
-                      {p.files.length} 个文件 · {out.rows.length} 条记录
-                    </h3>
-                    <button className="dshfw-btn" onClick={() => setTab('处理脚本')}>
-                      检查处理脚本 <ControlIcon name="forward" />
-                    </button>
+                  <div className="fw-row fw-data-bar">
+                    <div role="group" aria-label="数据视图" className="fw-modes">
+                      {dataTabs.map((t) => (
+                        <button key={t} aria-pressed={t === dataTab} onClick={() => setDataTab(t)}>
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                    {quickPlot}
                   </div>
-                  {p.profiles.map((f, i) => (
-                    <section key={i} className="fw-profile">
-                      <div className="fw-row">
-                        <SourceName name={p.files[f.file].name} sheet={f.sheet} />
-                        <small>{f.count} 条</small>
-                      </div>
-                      <div>
-                        {f.columns
-                          .map((c) => c + (f.missing[c] ? '（缺 ' + f.missing[c] + '）' : ''))
-                          .join('　')}
-                      </div>
-                      <small>SHA-256　{p.files[f.file].sha256}</small>
-                    </section>
-                  ))}
-                  {!!out.dropped?.length && (
+                  {dataTab === '文件信息' && (
+                    <>
+                      {p.profiles.map((f, i) => (
+                        <section key={i} className="fw-profile">
+                          <div className="fw-row">
+                            <SourceName name={p.files[f.file].name} sheet={f.sheet} />
+                            <small>{f.count} 条</small>
+                          </div>
+                          <dl className="fw-columns">
+                            {f.columns.map((name) => (
+                              <div key={name}>
+                                <dt>{name}</dt>
+                                <dd>{f.missing[name] ? '缺失 ' + f.missing[name] + ' 条' : '无缺失'}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          <small>SHA-256　{p.files[f.file].sha256}</small>
+                        </section>
+                      ))}
+                    </>
+                  )}
+                  {dataTab === '未纳入' && (
                     <>
                       <DataRecords key={draftId + '-dropped'} view={view} dropped />
                       {view.review && <p className="fw-review-note">本版复核依据　{view.review}</p>}
@@ -584,7 +672,7 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                           onChange={(e) => setReason(e.target.value)}
                         />
                         <button
-                          className="dshfw-btn"
+                          className="dshfw-btn dshfw-btn-primary"
                           disabled={!reason.trim() || !!busy}
                           onClick={() => run('review', { reason })}
                         >
@@ -593,236 +681,98 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                       </div>
                     </>
                   )}
-                  <DataRecords
-                    key={draftId}
-                    view={view}
-                    marked={marked}
-                    target={record ?? points[0]?.records[0]}
-                    jump={jump}
-                  />
+
+                  {(dataTab === '原始记录' || dataTab === '转换结果') && (
+                    <DataRecords
+                      key={draftId + dataTab + locateRequest}
+                      view={view}
+                      mapped={dataTab === '转换结果'}
+                      marked={marked}
+                      target={record ?? points[0]?.records[0]}
+                      jump={jump}
+                    />
+                  )}
                 </>
               )}
-              {tab === '处理脚本' && plan && (
-                <fieldset disabled={!!busy}>
-                  <div className="fw-row">
-                    <h3>Python 处理脚本</h3>
-                    <div className="fw-actions">
-                      {dirty && (
-                        <button className="dshfw-btn" onClick={discard}>
-                          放弃修改
-                        </button>
-                      )}
-                      {execute}
-                    </div>
-                  </div>
-                  <RuntimeChoice plan={plan} view={view} dirty={dirty} choose={setPlan} />
-                  <p>
-                    {needsRuntime
-                      ? '当前环境只能查看完整科研脚本。可切换到轻量模式，根据表头另建分析。'
-                      : full
-                        ? '请先核对脚本和依赖。确认后 uv 可联网解析并安装依赖，脚本在受限进程中运行。'
-                        : '逐行读取 row、file、sheet、index。返回 x、y、series，或带原因的 drop。请核对自动建议的字段。'}
-                  </p>
-                  {full && <ProjectScript plan={plan} edit={edit} />}
-                  <div className="fw-grid">
-                    <label>
-                      标题
-                      <input value={plan.title} onChange={(e) => edit({ title: e.target.value })} />
-                    </label>
-                    <label>
-                      图型
-                      <select
-                        value={plan.kind}
-                        onChange={(e) => edit({ kind: e.target.value as Plan['kind'] })}
-                      >
-                        <option value="scatter">散点图</option>
-                        <option value="line">折线图</option>
-                        <option value="bar">柱状图</option>
-                        <option value="heatmap">热力图</option>
-                      </select>
-                    </label>
-                    <label>
-                      横轴
-                      <input value={plan.xlabel} onChange={(e) => edit({ xlabel: e.target.value })} />
-                    </label>
-                    <label>
-                      纵轴
-                      <input value={plan.ylabel} onChange={(e) => edit({ ylabel: e.target.value })} />
-                    </label>
-                  </div>
-                  {!!plan.exclusions?.length && (
-                    <div className="fw-result">
-                      <b>已继承的试算排除</b>
-                      {plan.exclusions.map((step, i) => (
-                        <span key={i}>
-                          {step.records.length} 条 · {step.reason}
-                        </span>
-                      ))}
-                      <small>这些记录在映射前移除。可从排除前的版本继续分析。</small>
-                    </div>
-                  )}
-                  {!full && (
-                    <>
-                      <label>
-                        逐行清洗与映射
-                        <textarea
-                          className="fw-code"
-                          rows={11}
-                          value={plan.map}
-                          spellCheck={false}
-                          onChange={(e) => edit({ map: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        按系列和横坐标聚合（可选）
-                        <textarea
-                          className="fw-code"
-                          placeholder="例如 sum(ys) / len(ys)，留空保留每条记录"
-                          value={plan.reduce}
-                          onChange={(e) => edit({ reduce: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        汇总分析（可选，输入为所有图形对象 points 和对应数值 ys）
-                        <textarea
-                          className="fw-code"
-                          placeholder='例如 {"均值": sum(ys)/len(ys)}'
-                          value={plan.analysis ?? ''}
-                          onChange={(e) => edit({ analysis: e.target.value })}
-                        />
-                      </label>
-                    </>
-                  )}
-                  <label>
-                    系列颜色（可选，每行一个 #RRGGBB）
-                    <textarea
-                      value={plan.colors?.join('\n') ?? ''}
-                      onChange={(e) => edit({ colors: e.target.value ? e.target.value.split('\n') : [] })}
-                    />
-                  </label>
-                </fieldset>
+              {tab === '分析记录' && plan && (
+                <AnalysisRecord
+                  key={draftId + String(pending)}
+                  plan={plan}
+                  view={view}
+                  pending={pending}
+                  dirty={editing}
+                  busy={!!busy}
+                  execute={execute}
+                  discard={discard}
+                  revise={() => compose()}
+                />
               )}
               {tab === '版本' && (
                 <>
-                  {other && other.project?.id === p.id && (
+                  {comparing ? (
+                    <VersionComparison
+                      current={view}
+                      others={others}
+                      add={addComparison}
+                      busy={!!busy}
+                      remove={(version) => {
+                        setOthers((old) => old.filter((d) => d.version?.id !== version));
+                        setMissing([]);
+                      }}
+                      marked={marked}
+                      missing={missing}
+                      select={select}
+                      setMissing={setMissing}
+                      close={() => {
+                        setOthers([]);
+                        setMissing([]);
+                      }}
+                    />
+                  ) : (
                     <>
-                      <div className="fw-row">
-                        <h3>版本对比</h3>
-                        <button
-                          className="dshfw-btn"
-                          onClick={() => {
-                            setOther(undefined);
-                            setMissing([]);
-                          }}
-                        >
-                          关闭对比
-                        </button>
+                      <div className="fw-row fw-history">
+                        <h3>版本历史</h3>
+                        {p.versions.length > 2 && <small>选择对照版后可继续添加，共可对比四版</small>}
                       </div>
-                      <p>
-                        按原始记录联动，侧栏显示 {v?.id}。各图坐标范围独立。
-                        {missing.length > 0 && '有 ' + missing.length + ' 条在当前版未纳入。'}
-                      </p>
-                      <div className="fw-grid fw-compare">
-                        {[view, other].map((d) => (
-                          <div key={d.version?.id}>
-                            <h3>
-                              {d.version?.id} · {d.version?.plan.title}
-                            </h3>
-                            <InteractivePlot
-                              view={d}
-                              selected={
-                                new Set(
-                                  d
-                                    .output!.points.filter((o) =>
-                                      o.records.some((r) => marked.has(r) || omitted.has(r)),
-                                    )
-                                    .map((o) => o.id),
-                                )
-                              }
-                              select={(keys, add) => {
-                                const picked = new Set(keys);
-                                const refs = new Set(
-                                  d.output!.points.filter((o) => picked.has(o.id)).flatMap((o) => o.records),
-                                );
-                                const matches = out!.points.filter((o) => o.records.some((r) => refs.has(r)));
-                                select(
-                                  matches.map((o) => o.id),
-                                  add,
-                                  refs.size === 1 ? [...refs][0] : undefined,
-                                );
-                                const found = new Set(matches.flatMap((o) => o.records));
-                                setMissing([...refs].filter((r) => !found.has(r)));
-                              }}
-                            />
+                      {!v && <p>绘图后会在这里保存版本。</p>}
+                      {[...p.versions].reverse().map((r) => (
+                        <div key={r.id} className="fw-row fw-version">
+                          <b>
+                            {r.id} {r.parent && ' ← ' + r.parent}
+                          </b>
+                          <span>
+                            {r.plan.title}
                             <small>
-                              {d.version?.count} 个对象 · {d.version?.dropped} 条未纳入
+                              {r.plan.mode === 'full' ? '完整科研' : r.portable ? '内置轻量' : '轻量'} ·{' '}
+                              {r.author} · {new Date(r.time).toLocaleString()}
                             </small>
-                            {Object.entries(d.output?.analysis ?? {}).map(([k, val]) => (
-                              <div key={k}>
-                                {k}　{val}
-                              </div>
-                            ))}
-                            {d.version?.plan.exclusions?.map((step, i) => (
-                              <p key={i}>
-                                排除 {step.records.length} 条 · {step.reason}
-                              </p>
-                            ))}
-                            {!sameCode && (
-                              <pre>
-                                {d.version?.plan.mode === 'full'
-                                  ? [...(d.version.plan.dependencies ?? []), d.version.plan.script].join('\n')
-                                  : d.version?.plan.map}
-                                {'\n'}
-                                {d.version?.plan.reduce}
-                                {'\n'}
-                                {d.version?.plan.analysis}
-                              </pre>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      {sameCode && <small>两版的清洗、聚合与汇总脚本相同。</small>}
+                          </span>
+                          {v?.id === r.id ? (
+                            <small>当前版</small>
+                          ) : (
+                            <div className="fw-actions">
+                              <button
+                                className="dshfw-btn"
+                                disabled={!!busy}
+                                onClick={() => canLeave() && run('view', { version: r.id }, '图形')}
+                              >
+                                打开
+                              </button>
+                              <button
+                                className="dshfw-btn"
+                                disabled={!!busy}
+                                aria-label={'比较 ' + r.id}
+                                onClick={() => addComparison(r.id)}
+                              >
+                                比较
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      <SavedEnvironment view={view} />
                     </>
                   )}
-                  <SavedEnvironment view={view} />
-                  <h3>从任意版本继续分析</h3>
-                  {!v && <p>运行处理脚本后会在这里保存版本。</p>}
-                  {[...p.versions].reverse().map((r) => (
-                    <div key={r.id} className="fw-row fw-version">
-                      <b>
-                        {r.id} {r.parent && ' ← ' + r.parent}
-                      </b>
-                      <span>
-                        {r.plan.title} · {r.count} 个对象 · {r.dropped} 条未纳入
-                        <br />
-                        {r.plan.mode === 'full' ? '完整科研' : r.portable ? '内置轻量' : '轻量'} · {r.author} ·{' '}
-                        {new Date(r.time).toLocaleString()}
-                      </span>
-                      <div className="fw-actions">
-                        <button
-                          className="dshfw-btn"
-                          disabled={!!busy || v?.id === r.id}
-                          onClick={() => canLeave() && run('view', { version: r.id }, '图形')}
-                        >
-                          {v?.id === r.id ? '当前' : '打开'}
-                        </button>
-                        <button
-                          className="dshfw-btn"
-                          disabled={!!busy || v?.id === r.id}
-                          onClick={() =>
-                            call('view', { id: p.id, version: r.id })
-                              .then((data) => {
-                                setOther(data);
-                                setMissing([]);
-                              })
-                              .catch((e) => setError(e.message))
-                          }
-                        >
-                          比较
-                        </button>
-                      </div>
-                    </div>
-                  ))}
                 </>
               )}
               {tab === '规则' && (
@@ -941,7 +891,7 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                   edit={edit}
                   execute={execute}
                   dirty={dirty}
-                  disabled={!!busy}
+                  disabled={!!busy || pending}
                   discard={discard}
                 />
               ) : showSource ? (
@@ -952,23 +902,42 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                     view={view}
                     select={selectPoint}
                     toggle={(id) => select([id], true)}
+                    locate={() => openData('原始记录')}
                   />
                 ) : (
                   <SourceInspector
                     view={view}
                     chosen={chosen}
+                    comparing={tab === '版本' && comparing}
                     select={selectPoint}
                     record={record}
                     focusRow={focusRow}
-                    locate={() => setTab('数据')}
+                    locate={() => openData('原始记录')}
                   />
                 )
               ) : (
                 <>
                   {!messages.length && (
                     <div className="fw-empty-chat">
-                      <h3>DSH Agent</h3>
-                      <p>描述要检查的数据、处理方法或绘图要求。可以先在图上点选对象，再针对它提问。</p>
+                      <h3>{v ? '想怎样修改这张图？' : '想从数据里看什么？'}</h3>
+                      <p>
+                        {view.agent
+                          ? '直接说出目标，Agent 会检查数据、编写脚本并绘图。'
+                          : '在 DSH 设置默认模型后即可对话。' + (!v ? '也可以从数据页本地快速绘图。' : '')}
+                      </p>
+                      {view.agent && !v && !prompt && (
+                        <div className="fw-suggestions">
+                          {[
+                            '检查字段和缺失值，先给我分析建议。',
+                            '画一张能看出数据分布的图，保留每个点的来源。',
+                            '按组比较均值，标出每组的有效样本数。',
+                          ].map((text) => (
+                            <button key={text} className="fw-link" onClick={() => compose(text)}>
+                              {text} <ControlIcon name="forward" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                   {messages.map((e, i) => (
@@ -980,24 +949,39 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                 </>
               )}
             </div>
-            <div className="fw-compose">
+            <div className="fw-compose" ref={composer}>
               <Composer
                 label="给 Agent 的指令"
                 sendLabel="发送给 Agent"
                 busy={!!busy || !!missing.length}
-                disabled={dirty || rulesDirty || !view.agent || !!missing.length}
+                disabled={editing || rulesDirty || !view.agent || !!missing.length}
                 model={view.agent || '未配置模型'}
                 maxLength={6000}
                 value={missing.length ? '' : prompt}
                 onChange={setPrompt}
-                onSend={() => run('ask', { prompt, mode: full ? 'full' : 'light', points: ids }, '图形')}
+                onSend={() =>
+                  run(
+                    'ask',
+                    {
+                      prompt,
+                      points: ids,
+                      projectDraft: pending ? plan : undefined,
+                      compare: tab === '版本' ? others.map((d) => d.version?.id) : undefined,
+                    },
+                    '图形',
+                  )
+                }
                 stop={busy === 'ask' ? stop : undefined}
                 placeholder={
                   missing.length
                     ? '请在对应版本中提问'
-                    : points.length
-                      ? '询问所选数据，或描述要做的修改…'
-                      : '描述清洗、分析或绘图要求…'
+                    : pending
+                      ? '告诉 Agent 方案需要怎样调整…'
+                      : points.length
+                        ? '询问所选数据，或描述要做的修改…'
+                        : tab === '版本' && comparing
+                          ? '询问这几版的变化或排除依据…'
+                          : '描述清洗、分析或绘图要求…'
                 }
                 context={
                   points.length > 0 ? (
@@ -1016,7 +1000,8 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                         <path d="M10 0v4m0 12v4M0 10h4m12 0h4" />
                       </svg>
                       <span className="fw-context-label">
-                        已选 {chosen ? sampleId || chosen.id : points.length + ' 个对象'} · {marked.size} 条来源
+                        已选 {chosen ? sampleId || chosen.id : points.length + ' 个对象'}
+                        {marked.size > 1 && ' · ' + marked.size + ' 条来源'}
                       </span>
                     </div>
                   ) : null
@@ -1033,17 +1018,17 @@ export function ResearchPanel({ classic }: { classic: () => void }) {
                   返回上次草稿 · {draftLabel(savedDraft)}
                 </button>
               )}
-              <small className={dirty || rulesDirty || !view.agent ? 'fw-hint-warn' : ''}>
+              <small className={editing || rulesDirty || !view.agent ? 'fw-hint-warn' : ''}>
                 {missing.length
                   ? '旧版选择含当前版未纳入的记录。请清空选择，或打开旧版提问。'
                   : rulesDirty
                     ? '请先保存规则。'
-                    : dirty
-                      ? '请先运行修改后的脚本。'
+                    : editing
+                      ? '请先应用或放弃属性修改。'
                       : !view.agent
                         ? '请在 DSH 中配置默认模型。'
                         : full
-                          ? '完整科研模式 · 模型可读取样本，脚本待确认后运行。'
+                          ? '模型可读取所需样本，科研脚本经你确认后运行。'
                           : '发送后，模型可读取项目字段和所需样本。'}
               </small>
             </div>

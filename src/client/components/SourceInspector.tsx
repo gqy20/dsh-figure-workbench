@@ -168,10 +168,12 @@ export function SourceInspector({
   view,
   chosen,
   select,
+  comparing,
   ...focus
 }: {
   view: View;
   chosen?: Point;
+  comparing: boolean;
   select: (id: string) => void;
 } & Focus) {
   const points = view.output?.points ?? [];
@@ -185,17 +187,22 @@ export function SourceInspector({
       {chosen ? (
         <SourceRecord {...focus} key={chosen.id} view={view} chosen={chosen} />
       ) : (
-        <p className="fw-source-help">点击数据查看来源，按住 Shift 追加选择。点击标题、轴名或图例修改属性。</p>
+        <p className="fw-source-help">
+          {comparing
+            ? '点选任一图中的数据，查看它在当前版的来源。'
+            : '点击数据查看来源，按住 Shift 多选。点击标题、轴名或图例修改属性。'}
+        </p>
       )}
     </>
   );
 }
 
-type LinkProps = { marked?: Set<number>; jump?: (id: number) => void; target?: number };
+type LinkProps = { mapped?: boolean; marked?: Set<number>; jump?: (id: number) => void; target?: number };
 export function RecordTable({
   rows,
   view,
   reason,
+  mapped,
   marked,
   jump,
   target,
@@ -208,10 +215,15 @@ export function RecordTable({
   React.useLayoutEffect(() => {
     anchor.current?.scrollIntoView({ block: 'nearest' });
   }, [target]);
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row.raw)))];
+  const columns = mapped ? [] : [...new Set(rows.flatMap((row) => Object.keys(row.raw)))];
   const sources = view.project!.files;
   return (
-    <div className="fw-table-wrap" tabIndex={0} role="region" aria-label={reason ? '未纳入明细' : '原始数据表'}>
+    <div
+      className="fw-table-wrap"
+      tabIndex={0}
+      role="region"
+      aria-label={reason ? '未纳入明细' : mapped ? '转换结果表' : '原始数据表'}
+    >
       <table className="fw-data-table">
         <thead>
           <tr>
@@ -221,7 +233,7 @@ export function RecordTable({
             {columns.map((key) => (
               <th key={key}>{key}</th>
             ))}
-            {!reason && view.version && (
+            {mapped && (
               <>
                 <th>系列</th>
                 <th>横坐标</th>
@@ -255,8 +267,7 @@ export function RecordTable({
               {columns.map((key) => (
                 <td key={key}>{!Object.hasOwn(row.raw, key) ? '—' : row.raw[key] || '（空）'}</td>
               ))}
-              {!reason &&
-                view.version &&
+              {mapped &&
                 (row.mapped ? (
                   <>
                     <td>{row.mapped.series || '—'}</td>
@@ -291,9 +302,12 @@ export function DataRecords({
   return (
     <>
       <div className="fw-row fw-section-heading">
-        <h3>
-          {dropped ? '未纳入记录' : '原始记录与转换结果'} · {total}
-        </h3>
+        <span>
+          {view.project!.files.length === 1
+            ? view.project!.files[0].name
+            : view.project!.files.length + ' 个文件'}{' '}
+          · {total} 条{dropped ? '未纳入' : '记录'}
+        </span>
         {total > 15 && (
           <Stepper
             label={dropped ? '未纳入分页' : '记录分页'}

@@ -98,6 +98,7 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
         <select
           className="dshfw-select"
           aria-label={t('project.label')}
+          disabled={state.busy !== null}
           value={state.projectId}
           onChange={(event) => void selectProject(event.target.value)}
         >
@@ -108,7 +109,7 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
             </option>
           ))}
         </select>
-        <button type="button" className="dshfw-btn dshfw-btn-sm" onClick={() => setImportOpen(true)}>
+        <button type="button" className="dshfw-btn dshfw-btn-sm" disabled={state.busy !== null} onClick={() => setImportOpen(true)}>
           {t('project.import')}
         </button>
         <span className="dshfw-header-spacer" />

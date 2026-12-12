@@ -10,6 +10,14 @@ export type Translate = (key: string, params?: Record<string, string | number>) 
 
 export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {
   zh: {
+    'export.results': '分析结果',
+    'export.support': '复现文件',
+    'export.figure': '矢量图',
+    'export.samples': '样本清单',
+    'export.python': 'Python 绘图脚本',
+    'export.receipt': '统计结果',
+    'export.manifest': '导出清单',
+    'import.dropHint': '或拖入 CSV 数据表',
     'edit.sample': '样本',
     'edit.groups': '分组',
     'edit.clear': '取消选择',
@@ -188,6 +196,14 @@ export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {
     'footer.rules': '项目约定、规则与钩子在设置中逐条显示；过程日志按发生时刻记录。',
   },
   en: {
+    'export.results': 'Analysis results',
+    'export.support': 'Reproduction files',
+    'export.figure': 'Vector figure',
+    'export.samples': 'Sample list',
+    'export.python': 'Python plotting script',
+    'export.receipt': 'Statistics',
+    'export.manifest': 'Export manifest',
+    'import.dropHint': 'or drop a CSV file here',
     'edit.sample': 'Sample',
     'edit.groups': 'Groups',
     'edit.clear': 'Clear selection',

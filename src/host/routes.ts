@@ -246,7 +246,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         primaryPair: null,
       });
       if (!report.ok) {
-        reply(res, 200, { ok: false, code: report.error?.code ?? 'inspect-failed', message: report.error?.message ?? '无法读取这份数据表', details: report.error?.details });
+        reply(res, 200, { ok: false, header, mapping, code: report.error?.code ?? 'inspect-failed', message: report.error?.message ?? '无法读取这份数据表', details: report.error?.details });
         return;
       }
       reply(res, 200, {

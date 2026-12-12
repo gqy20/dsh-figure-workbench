@@ -125,8 +125,18 @@ function selectFor(bundle: ProjectBundle, figure: FigureSpec): SelectedObject {
   return { kind: 'none' };
 }
 
+// Keep an unsaved preview attached to its project and base version while navigating.
+const projectDrafts = new Map<string, { versionId: string; figure: FigureSpec }>();
 function applyBundle(bundle: ProjectBundle, extra: Partial<WorkbenchState> = {}): void {
-  const draft = figureOf(bundle);
+  const switching = bundle.project.id !== state.projectId;
+  const previous = currentVersion();
+  if (switching && previous && state.draft && isDirty()) {
+    projectDrafts.set(state.projectId, { versionId: previous.id, figure: state.draft });
+  }
+  const cached = switching ? projectDrafts.get(bundle.project.id) : undefined;
+  const restored = cached && cached.versionId === bundle.current?.version.id ? cached.figure : undefined;
+  if (switching) projectDrafts.delete(bundle.project.id);
+  const draft = restored ?? figureOf(bundle);
   publish({
     ...state,
     phase: 'ready',
@@ -140,7 +150,7 @@ function applyBundle(bundle: ProjectBundle, extra: Partial<WorkbenchState> = {})
     preview: null,
     busy: null,
     model: bundle.model,
-    message: null,
+    message: restored ? {kind:'info', text:'已恢复此项目的未保存预览。'} : null,
     ...extra,
   });
 }
@@ -194,7 +204,7 @@ export async function bootstrap(): Promise<void> {
 }
 
 export async function selectProject(projectId: string): Promise<void> {
-  if (projectId === state.projectId && state.bundle !== null) return;
+  if (state.busy !== null || (projectId === state.projectId && state.bundle !== null)) return;
   patch({ busy: 'project', selected: { kind: 'none' }, compare: null, preview: null });
   try {
     const bundle = await api.activateProject(projectId);
@@ -510,7 +520,7 @@ export async function importProject(
     applyBundle(result, {
       projects: stateResult.projects,
       importOpen: false,
-      message: { kind: 'success', text: `已导入 ${result.project.name}，原始表格哈希已记录。` },
+      message: { kind: 'success', text: `已导入 ${result.project.name}。` },
     });
   } catch (error) {
     fail(error);

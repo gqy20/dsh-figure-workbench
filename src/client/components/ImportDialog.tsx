@@ -57,20 +57,39 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
   const [inspection, setInspection] = React.useState<Inspection | null>(null);
   const [inspecting, setInspecting] = React.useState(false);
   const [localError, setLocalError] = React.useState<string | null>(null);
+  const session = React.useRef(0);
+  const [section, setSection] = React.useState<'data' | 'analysis'>('data');
+  const [dragging, setDragging] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   const configRef = React.useRef<HTMLInputElement | null>(null);
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     if (!open) return undefined;
+    const opener = document.activeElement;
     setForm(baseForm());
+    setInspecting(false);
+    setDragging(false);
+    setSection('data');
+    dialogRef.current?.querySelector<HTMLButtonElement>('.dshfw-file-drop button')?.focus();
     setInspection(null);
     setLocalError(null);
     const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Tab' && dialogRef.current) {
+        const controls = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled, textarea:enabled'))
+          .filter(el => el.getClientRects().length > 0);
+        const first = controls[0], last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
       if (event.key === 'Escape') setImportOpen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      session.current++;
+      window.removeEventListener('keydown', onKey);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -120,6 +139,7 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
   };
 
   const inspect = async (csvText: string, current: ImportForm): Promise<void> => {
+    const ticket = ++session.current;
     setInspecting(true);
     setLocalError(null);
     try {
@@ -128,31 +148,51 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
         current.mapping.group.length > 0 &&
         current.mapping.value.length > 0;
       const result = await api.inspectImport(csvText, mappingValid ? current.mapping : undefined);
-      applyInspection(result, current);
+      if (session.current === ticket) applyInspection(result, current);
     } catch (error) {
+      if (session.current !== ticket) return;
+      const payload = error instanceof api.ApiError ? error.payload : {};
+      const columns = payload.header ?? (payload.details as {header?: string[]} | undefined)?.header;
+      const header = Array.isArray(columns) ? columns.filter((col): col is string => typeof col === 'string') : inspection?.header;
+      setInspection({ ok: false, header });
+      if (!current.mapping.sampleId && header) {
+        setForm({ ...current, mapping: {sampleId:header[0] ?? '', group:header[1] ?? '', value:header[2] ?? ''} });
+      }
       setLocalError(error instanceof Error ? error.message : String(error));
     } finally {
-      setInspecting(false);
+      if (session.current === ticket) setInspecting(false);
     }
   };
 
   const chooseCsv = async (file: File | undefined): Promise<void> => {
-    if (file === undefined) return;
-    const text = await file.text();
-    const next: ImportForm = {
-      ...form,
-      csvText: text,
-      fileName: file.name,
-      name: form.name.length > 0 ? form.name : file.name.replace(/\.csv$/i, ''),
-    };
-    setForm(next);
-    await inspect(text, next);
+    if (!file || inspecting || state.busy === 'import') return;
+    if (!/\.csv$/i.test(file.name)) { setLocalError('请选择 CSV 格式的数据表。'); return; }
+    const ticket = ++session.current;
+    setInspecting(true);
+    try {
+      const text = await file.text();
+      if (session.current !== ticket) return;
+      const next = {
+        ...(form.fileName ? baseForm() : form),
+        csvText: text, fileName: file.name,
+        name: !form.fileName && form.name ? form.name : file.name.replace(/\.csv$/i, ''),
+      };
+      setForm(next);
+      setInspection(null);
+      setSection('data');
+      await inspect(text, next);
+    } catch {
+      if (session.current === ticket) { setLocalError('无法打开文件，请重新选择。'); setInspecting(false); }
+    }
   };
 
   const chooseConfig = async (file: File | undefined): Promise<void> => {
     if (file === undefined) return;
+    const ticket = ++session.current;
+    setInspecting(true);
     try {
       const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
+      if (session.current !== ticket) return;
       if (typeof parsed !== 'object' || parsed === null) throw new Error('任务配置必须是 JSON 对象');
       const mapping = (parsed.mapping ?? {}) as Record<string, unknown>;
       const requirements = (parsed.requirements ?? {}) as Record<string, unknown>;
@@ -182,8 +222,9 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
       setLocalError(null);
       if (next.csvText.length > 0) await inspect(next.csvText, next);
     } catch (error) {
+      if (session.current !== ticket) return;
       setLocalError(`任务配置读取失败：${error instanceof Error ? error.message : String(error)}`);
-    }
+    } finally { if (session.current === ticket) setInspecting(false); }
   };
 
   const submit = (): void => {
@@ -224,7 +265,7 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
 
   return (
     <div className="dshfw-modal" role="presentation">
-      <div className="dshfw-modal-card is-wide" role="dialog" aria-modal="true" aria-label={t('import.title')} tabIndex={-1} ref={dialogRef}>
+      <div className={`dshfw-modal-card ${form.fileName ? 'is-wide' : 'is-medium'}`} role="dialog" aria-modal="true" aria-label={t('import.title')} tabIndex={-1} ref={dialogRef}>
         <div className="dshfw-modal-head">
           <div className="dshfw-modal-title">{t('import.title')}</div>
           <div className="dshfw-modal-head-spacer" />
@@ -240,18 +281,22 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
             </div>
           ) : null}
 
+          <fieldset className="dshfw-import-fields" disabled={inspecting || state.busy === 'import'}>
           <div className="dshfw-import-section">
-            <div className="dshfw-file-drop">
+            <div className="dshfw-file-drop" data-dragging={dragging}
+              onDragOver={event => { event.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={event => { event.preventDefault(); setDragging(false); void chooseCsv(event.dataTransfer.files[0]); }}>
               <button type="button" className="dshfw-btn" onClick={() => fileRef.current?.click()}>
                 {t('import.file')}
               </button>
-              <span className="dshfw-file-name">{form.fileName.length > 0 ? form.fileName : t('import.chooseFile')}</span>
+              <span className="dshfw-file-name">{form.fileName.length > 0 ? form.fileName : t('import.dropHint')}</span>
               <input
                 ref={fileRef}
                 type="file"
                 accept=".csv,text/csv"
                 hidden
-                onChange={(event) => void chooseCsv(event.target.files?.[0])}
+                onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void chooseCsv(file); }}
               />
               <span className="dshfw-subbar-spacer" />
               <button type="button" className="dshfw-btn dshfw-btn-sm" onClick={() => configRef.current?.click()}>
@@ -270,31 +315,30 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
               {inspection?.ok === true ? (
                 <>
                   <span className="dshfw-chip is-ok">{t('import.samples', { count: sampleCount })}</span>
-                  <span className={`dshfw-chip${invalidCount > 0 ? ' is-warn' : ''}`}>{t('import.invalid', { count: invalidCount })}</span>
+                  {invalidCount > 0 && <span className="dshfw-chip is-warn">{t('import.invalid', { count: invalidCount })}</span>}
                 </>
               ) : null}
             </div>
           </div>
 
+          {form.fileName && <>
+          <div className="dshfw-tabs" role="group" aria-label="导入选项">
+            {(['data', 'analysis'] as const).map(id => <button key={id} type="button"
+              className={'dshfw-tab' + (section === id ? ' is-active' : '')} aria-pressed={section === id}
+              onClick={() => setSection(id)}>{id === 'data' ? '数据列' : '分析设置'}</button>)}
+          </div>
+          {section === 'data' ? <>
           <div className="dshfw-import-section">
             <div className="dshfw-import-grid">
               <div className="dshfw-field">
                 <label className="dshfw-field-label">{t('import.name')}</label>
-                <input className="dshfw-input" value={form.name} onChange={(event) => update({ name: event.target.value })} />
+                <input className="dshfw-input" aria-label={t('import.name')} value={form.name} onChange={(event) => update({ name: event.target.value })} />
               </div>
               <div className="dshfw-field">
                 <label className="dshfw-field-label">{t('import.description')}</label>
-                <input className="dshfw-input" value={form.description} onChange={(event) => update({ description: event.target.value })} />
+                <input className="dshfw-input" aria-label={t('import.description')} value={form.description} onChange={(event) => update({ description: event.target.value })} />
               </div>
-              <div className="dshfw-field">
-                <label className="dshfw-field-label">{t('settings.requirements')}</label>
-                <input
-                  className="dshfw-input"
-                  value={form.evidenceFields}
-                  onChange={(event) => update({ evidenceFields: event.target.value })}
-                  aria-label={t('import.evidenceFields')}
-                />
-              </div>
+
             </div>
           </div>
 
@@ -311,9 +355,14 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
                   <select
                     className="dshfw-select-sm"
                     value={form.mapping[role]}
-                    onChange={(event) => update({ mapping: { ...form.mapping, [role]: event.target.value } })}
+                    aria-label={t(labelKey)}
+                    onChange={event => {
+                      const next = { ...form, mapping: { ...form.mapping, [role]: event.target.value } };
+                      setForm(next);
+                      void inspect(next.csvText, next);
+                    }}
                   >
-                    <option value="">—</option>
+                    {!form.mapping[role] && <option value="">—</option>}
                     {header.map((column) => (
                       <option key={column} value={column}>
                         {column}
@@ -323,23 +372,21 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
                 </div>
               ))}
             </div>
-            <div className="dshfw-row" style={{ marginTop: 8 }}>
-              <button
-                type="button"
-                className="dshfw-btn dshfw-btn-sm"
-                disabled={inspecting || form.csvText.length === 0}
-                onClick={() => void inspect(form.csvText, form)}
-              >
-                {t('action.reload')}
-              </button>
-              {inspection?.ok === true ? (
-                <span className="dshfw-hint">
-                  {form.groups.length} 组 · {sampleCount} 样本
-                </span>
-              ) : null}
-            </div>
+
           </div>
 
+          </> : <>
+          <section className="dshfw-import-section">
+              <div className="dshfw-field">
+                <label className="dshfw-field-label">{t('settings.requirements')}</label>
+                <input
+                  className="dshfw-input"
+                  value={form.evidenceFields}
+                  onChange={(event) => update({ evidenceFields: event.target.value })}
+                  aria-label={t('import.evidenceFields')}
+                />
+              </div>
+          </section>
           {form.groups.length > 0 ? (
             <div className="dshfw-import-section">
               <div className="dshfw-import-title">{t('import.groups')}</div>
@@ -450,20 +497,20 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
               aria-label={t('import.agents')}
             />
           </div>
+          </>}
+          </>}
+          </fieldset>
         </div>
         <div className="dshfw-modal-foot">
-          <span className="dshfw-hint">原表只读，复制后计算 SHA-256。</span>
+          <span className="dshfw-hint">原始数据保持不变。</span>
           <span className="dshfw-modal-foot-spacer" />
-          <button type="button" className="dshfw-btn" onClick={() => setImportOpen(false)}>
-            {t('action.close')}
-          </button>
           <button
             type="button"
             className="dshfw-btn dshfw-btn-primary"
             disabled={state.busy === 'import' || inspecting || inspection?.ok !== true}
             onClick={submit}
           >
-            {t('import.create')}
+            {state.busy === 'import' ? '正在绘图…' : t('import.create')}
           </button>
         </div>
       </div>

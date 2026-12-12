@@ -12,6 +12,11 @@ export interface ExportDialogProps {
   onClose: () => void;
 }
 
+const fileTitles: Record<string, string> = {
+  'figure.svg': 'export.figure', 'samples.csv': 'export.samples', 'plot.py': 'export.python',
+  'receipt.json': 'export.receipt', 'manifest.json': 'export.manifest',
+};
+
 export function ExportDialog({ t, open, pass, version, project, onClose }: ExportDialogProps): React.ReactElement | null {
   const [manifestSources, setManifestSources] = React.useState<string[] | null>(null);
 
@@ -70,7 +75,7 @@ export function ExportDialog({ t, open, pass, version, project, onClose }: Expor
           <div>
             <div className="dshfw-modal-title">{t('receipt.files')}</div>
             <div className="dshfw-modal-sub">
-              {project.name} · {version.id} · {pass.folder}
+              <span title={pass.folder}>{project.name} · {version.id}</span>
             </div>
           </div>
           <div className="dshfw-modal-head-spacer" />
@@ -79,18 +84,22 @@ export function ExportDialog({ t, open, pass, version, project, onClose }: Expor
           </button>
         </div>
         <div className="dshfw-modal-body" style={{ padding: '14px 16px 22px' }}>
-          <div className="dshfw-export-list">
-            {pass.files.map((file) => (
-              <div className="dshfw-export-file" key={file.name}>
+          {(['results','support'] as const).map(group => {
+            const files = pass.files.filter(file => (fileTitles[file.name] !== undefined) === (group === 'results'));
+            if (!files.length) return null;
+            return <section className="dshfw-export-group" key={group}>
+              <h3>{t('export.' + group)}</h3>
+              <div className="dshfw-export-list">{files.map(file => <div className="dshfw-export-file" key={file.name}>
                 <a href={file.url} target="_blank" rel="noreferrer">
-                  {file.name}
+                  {fileTitles[file.name] ? t(fileTitles[file.name]) : file.name}
+                  {fileTitles[file.name] && <small>{file.name}</small>}
                 </a>
-                <span className="dshfw-mono">
-                  {file.bytes} B · {file.sha256.slice(0, 12)}…
+                <span className="dshfw-mono" title={'SHA-256 · ' + file.sha256}>
+                  {file.bytes < 1024 ? file.bytes + ' B' : (file.bytes / 1024).toFixed(1) + ' KiB'}
                 </span>
-              </div>
-            ))}
-          </div>
+              </div>)}</div>
+            </section>;
+          })}
           <p className="dshfw-hint" style={{ marginTop: 10 }}>
             {t('receipt.included', { n: pass.included })} · {sourceText}
           </p>

@@ -1,6 +1,6 @@
 {
   "name": "@gqy20/dsh-figure-workbench",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "description": "Interactive figure workbench for DeepSeek Harness: import grouped CSV data, edit the figure in place, compute Welch comparisons, branch on exclusions, and export guarded, auditable analysis files.",
   "exports": {

@@ -18,8 +18,6 @@ const fileTitles: Record<string, string> = {
 };
 
 export function ExportDialog({ t, open, pass, version, project, onClose }: ExportDialogProps): React.ReactElement | null {
-  const [manifestSources, setManifestSources] = React.useState<string[] | null>(null);
-
   React.useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -29,41 +27,10 @@ export function ExportDialog({ t, open, pass, version, project, onClose }: Expor
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  React.useEffect(() => {
-    setManifestSources(null);
-    if (!open || pass === null || !pass.snapshotMissing) return;
-    const manifest = pass.files.find((file) => file.name === 'manifest.json');
-    if (manifest === undefined) return;
-    let cancelled = false;
-    void fetch(manifest.url)
-      .then(async (response) => (response.ok ? ((await response.json()) as Record<string, unknown>) : undefined))
-      .then((parsed) => {
-        if (cancelled || parsed === undefined) return;
-        const evidence = Array.isArray(parsed.evidence) ? parsed.evidence : [];
-        const sources = Array.from(
-          new Set(
-            evidence
-              .map((item) => (typeof item === 'object' && item !== null ? (item as Record<string, unknown>).source : undefined))
-              .filter((source): source is string => typeof source === 'string' && source.trim().length > 0)
-              .map((source) => source.trim()),
-          ),
-        );
-        setManifestSources(sources);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [open, pass]);
-
   if (!open || pass === null || version === null || project === null) return null;
 
   const sourceText = pass.snapshotMissing
-    ? manifestSources === null
-      ? t('receipt.noSource')
-      : manifestSources.length > 0
-        ? `${t('receipt.sourcePrefix')} ${manifestSources.join('、')}`
-        : t('receipt.noExcluded')
+    ? t('receipt.noSource')
     : pass.sources.length > 0
       ? `${t('receipt.sourcePrefix')} ${pass.sources.join('、')}`
       : t('receipt.noExcluded');

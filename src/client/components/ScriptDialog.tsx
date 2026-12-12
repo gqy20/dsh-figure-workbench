@@ -76,12 +76,7 @@ export function ScriptDialog({ t, open, version, project, draft, draftDirty, onC
   const result = loaded?.key === key ? loaded : null;
   if (!open || version === null || project === null) return null;
 
-  const currentText =
-    tab === 'version'
-      ? version.scriptText.length > 0
-        ? version.scriptText
-        : figureScriptText(version.figure)
-      : result?.source?.text ?? '';
+  const currentText = tab === 'version' ? version.scriptText : result?.source?.text ?? '';
   const currentPath =
     tab === 'version'
       ? `${project.id}/${version.id}/figure.json`
@@ -128,7 +123,6 @@ export function ScriptDialog({ t, open, version, project, draft, draftDirty, onC
               {version.model.model} · {version.model.summary}
             </p>
           ) : null}
-          {result?.source?.archived === false && <p className="dshfw-hint">此版本缺少当时的脚本快照，当前显示由已安装插件提供的内容。</p>}
           <div className="dshfw-script-bar">
             <span className="dshfw-code">{currentPath}</span>
             <span className="dshfw-subbar-spacer" />

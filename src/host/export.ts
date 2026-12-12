@@ -1,7 +1,7 @@
 /**
  * Writes one auditable export folder: the static SVG, the exact statistics
  * receipt, the included/excluded sample list, and a manifest with SHA-256 of
- * every file. The SVG is rendered from the same shared layout as the preview.
+ * every file. Artwork and scripts come from the saved version archive.
  */
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import type {
   StatsReceipt,
   VersionRecord,
 } from '../shared/types.js';
-import { digest, PLUGIN_NAME, PLUGIN_VERSION, readArchive, renderSavedSvg, renderSpec } from './archive.js';
+import { digest, PLUGIN_NAME, PLUGIN_VERSION, readArchive } from './archive.js';
 import type { GuardResult } from './guard.js';
 import { projectDir, ROUTE_PREFIX, ensureDir } from './paths.js';
 
@@ -31,7 +31,8 @@ export async function writeExport(input: ExportWriteInput): Promise<ExportResult
   const { project, definitions, version, receipt, guard } = input;
   if (!guard.ok) throw Object.assign(new Error('导出检查未通过'), { code: 'export-blocked' });
   const frozen = await readArchive(version);
-  const svg = frozen ? frozen['figure.svg'] : renderSavedSvg(renderSpec(project, version, receipt));
+  const archive = version.archive;
+  if (!archive || !frozen['figure.svg']) throw new Error('版本归档缺少图形');
   const folder = `${new Date().toISOString().replace(/[:.]/g, '-')}-${version.id}-${randomUUID().slice(0, 8)}`;
   const directory = join(projectDir(project.id), 'exports', folder);
   const receiptText = `${JSON.stringify(receipt, null, 2)}\n`;
@@ -55,12 +56,12 @@ export async function writeExport(input: ExportWriteInput): Promise<ExportResult
   const manifest = {
     schemaVersion: 1,
     plugin: { name: PLUGIN_NAME, version: PLUGIN_VERSION },
-    reproduction: { status: frozen ? 'archived' : 'legacy-reconstructed', archiveSha256: version.archive?.sha256 ?? null,
-      rendererVersion: version.archive?.rendererVersion ?? PLUGIN_VERSION, receiptId: receipt.id },
+    reproduction: { status: 'archived', archiveSha256: archive.sha256,
+      rendererVersion: archive.rendererVersion, receiptId: receipt.id },
     generatedAt: new Date().toISOString(),
     project: {
       id: project.id,
-      name: version.archive?.view.name ?? project.name,
+      name: archive.view.name,
       dataset: { name: project.dataset.name, sha256: project.dataset.sha256, bytes: project.dataset.bytes },
     },
     version: {
@@ -90,7 +91,7 @@ export async function writeExport(input: ExportWriteInput): Promise<ExportResult
   };
 
   const payload: Record<string, string> = {
-    'figure.svg': svg, 'receipt.json': receiptText, 'samples.csv': csv, ...frozen,
+    ...frozen, 'receipt.json': receiptText, 'samples.csv': csv,
   };
   const hashes = Object.fromEntries(Object.entries(payload).map(([name, text]) => [name, digest(text)]));
   const finalManifest = { ...manifest, files: hashes };

@@ -54,16 +54,10 @@ import {
 import { runPythonStats } from './python.js';
 import { generateScript, modelStatus } from './model.js';
 import { evaluateExport, evidenceSnapshot, missingSummary } from './guard.js';
-import { readArchive, plotSource } from './archive.js';
+import { readArchive } from './archive.js';
 import { writeExport } from './export.js';
 
 const BODY_LIMIT = 20 * 1024 * 1024;
-
-/** Fixed allow-list: the panel may read these two bundled sources, nothing else. */
-const SOURCE_FILES = {
-  figure: { path: 'src/shared/figure.ts', language: 'typescript' },
-  stats: { path: 'python/figure_stats.py', language: 'python' },
-} as const;
 
 interface WebServerLike {
   register(route: {
@@ -339,28 +333,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const frozen = await readArchive(version);
       const name = parts[4];
       const kind = name === 'plot.py' ? 'plot' : name === 'figure.ts' ? 'figure' : 'stats';
-      const archived = !!frozen && typeof frozen[name] === 'string';
-      const text = archived ? frozen[name] : kind === 'plot'
-        ? await plotSource(project, version, await readReceipt(project, version.receiptId))
-        : await readFile(join(PACKAGE_ROOT, SOURCE_FILES[kind].path), 'utf8');
+      const text = frozen[name];
+      if (typeof text !== 'string') {
+        reply(res, 404, { ok: false, code: 'source-missing', message: '此版本未归档该脚本' });
+        return;
+      }
       reply(res, 200, { ok: true, kind, language: kind === 'figure' ? 'typescript' : 'python',
-        archived, path: `${project.id}/${version.id}/${name}`, text });
-      return;
-    }
-
-    if (parts.length === 4 && parts[2] === 'source' && method === 'GET') {
-      const kind = parts[3];
-      if (kind !== 'figure' && kind !== 'stats') {
-        reply(res, 404, { ok: false, code: 'not-found', message: '只提供绘图实现与统计脚本两个固定文件' });
-        return;
-      }
-      const entry = SOURCE_FILES[kind];
-      const text = await readFile(join(PACKAGE_ROOT, entry.path), 'utf8').catch(() => undefined);
-      if (text === undefined) {
-        reply(res, 404, { ok: false, code: 'source-missing', message: '随包源码没有找到' });
-        return;
-      }
-      reply(res, 200, { ok: true, kind, path: entry.path, language: entry.language, text });
+        path: `${project.id}/${version.id}/${name}`, text });
       return;
     }
 
@@ -623,6 +602,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const version = versionOf(versions, asString(body.versionId));
       const receipt = await readReceipt(project, version.receiptId).catch(() => undefined);
       const definitions = await readDefinitions(project);
+      if (!version.archive) throw new Error('此版本缺少归档，请重新保存版本后再导出');
       // Re-hash the source file that exists now; project metadata alone is history.
       const sourceBytes = await readFile(datasetPath(project)).catch(() => undefined);
       const sourceSha256 = sourceBytes === undefined ? undefined : sha256(sourceBytes);

@@ -136,15 +136,10 @@ export function deriveVersionReceipt(
   const parent = version.parentId === null ? undefined : versions.find((entry) => entry.id === version.parentId);
   const relevant = runs.filter((run) => run.projectId === project.id && run.versionId === version.id);
   const guard = relevant.find((run) => run.action === 'export.guarded');
-  const attemptId =
-    guard !== undefined && typeof guard.details.attemptId === 'string' ? guard.details.attemptId : null;
-  const filesEvent = guard === undefined ? undefined : relevant.find((run) => {
-    if (run.action !== 'export.files-written') return false;
-    const runAttempt = typeof run.details.attemptId === 'string' ? run.details.attemptId : null;
-    if (attemptId !== null) return runAttempt === attemptId;
-    // Legacy events predate attempt ids; keep their time-based association.
-    return runAttempt === null && run.at >= guard.at;
-  });
+  const attemptId = guard?.details.attemptId;
+  const filesEvent = typeof attemptId === 'string' && attemptId.length > 0
+    ? relevant.find((run) => run.action === 'export.files-written' && run.details.attemptId === attemptId)
+    : undefined;
 
   let rejection: ReceiptRejection | null = null;
   let pass: ReceiptPass | null = null;

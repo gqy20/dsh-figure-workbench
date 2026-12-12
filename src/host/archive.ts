@@ -40,7 +40,7 @@ function kindLabel(kind: VersionRecord['kind']): string {
   }
 }
 
-export function renderSpec(project: Project, version: VersionRecord, receipt: StatsReceipt) {
+function renderSpec(project: Project, version: VersionRecord, receipt: StatsReceipt) {
   const input = {
     samples: receipt.samples,
     exclude: version.exclude,
@@ -74,12 +74,7 @@ export function renderSpec(project: Project, version: VersionRecord, receipt: St
   return { input, options };
 }
 
-export function renderSavedSvg(spec: ReturnType<typeof renderSpec>) {
-  return renderFigureSvg({ layout: layoutFigure(spec.input), ...spec.options });
-}
-
-export async function plotSource(project: Project, version: VersionRecord, receipt: StatsReceipt) {
-  const layout = layoutFigure(renderSpec(project, version, receipt).input);
+async function plotSource(project: Project, version: VersionRecord, receipt: StatsReceipt, layout: ReturnType<typeof layoutFigure>) {
   const snapshot = {
     version: version.id, title: project.name, groups: project.groupOrder,
     colors: Object.fromEntries(layout.groups.map(group => [group.group, group.color])),
@@ -106,12 +101,13 @@ await writeFile(file('replayed.svg'), svg);
 console.log(hash);
 `;
 
-export type FrozenFiles = Record<string, string>;
+type FrozenFiles = Record<string, string>;
 export async function captureVersion(project: Project, definitions: ProjectDefinitions, version: VersionRecord, receipt: StatsReceipt) {
   const spec = renderSpec(project, version, receipt);
-  const svg = renderSavedSvg(spec);
+  const layout = layoutFigure(spec.input);
+  const svg = renderFigureSvg({ layout, ...spec.options });
   const [plot, lock, renderer, source] = await Promise.all([
-    plotSource(project, version, receipt), bundled('python/plot_version.py.lock'),
+    plotSource(project, version, receipt, layout), bundled('python/plot_version.py.lock'),
     bundled('shared/figure.mjs'), bundled('src/shared/figure.ts'),
   ]);
   const files: FrozenFiles = {
@@ -149,8 +145,8 @@ function archivePath(projectId: string, hash: string) {
   return join(projectDir(projectId), 'archives', hash + '.json');
 }
 
-export async function readArchive(version: VersionRecord): Promise<FrozenFiles | null> {
-  if (!version.archive) return null;
+export async function readArchive(version: VersionRecord): Promise<FrozenFiles> {
+  if (!version.archive) throw new Error('此版本缺少归档，请重新保存版本后再试');
   const body = await readFile(archivePath(version.projectId, version.archive.sha256));
   if (digest(body) !== version.archive.sha256) throw new Error('版本归档校验失败');
   return JSON.parse(body.toString('utf8')) as FrozenFiles;

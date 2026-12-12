@@ -154,10 +154,11 @@ test('demo-b exclusion of R04 passes the guard and writes auditable files', asyn
   const changed = { ...project, name: '改名', groupColors: {} };
   const again = await writeExport({ project: changed, definitions, version: branch, receipt, guard });
   assert.deepEqual(again.manifest.files, manifest.files);
-  const { archive, ...legacy } = branch;
-  const old = await writeExport({ project: changed, definitions, version: legacy, receipt, guard });
-  assert.equal(old.manifest.reproduction.status, 'legacy-reconstructed');
-  assert.equal(old.manifest.reproduction.archiveSha256, null);
+  const { archive, ...withoutArchive } = branch;
+  await assert.rejects(
+    writeExport({ project: changed, definitions, version: withoutArchive, receipt, guard }),
+    /缺少归档/,
+  );
   assert.deepEqual(manifest.samples.excluded, ['R04']);
   assert.ok(manifest.samples.included.length === receipt.sampleIds.length);
   assert.equal(manifest.project.dataset.sha256, project.dataset.sha256);

@@ -217,17 +217,11 @@ export function getDefinitions(projectId: string): Promise<{ ok: true; definitio
 }
 
 export interface SourceText {
-  archived?: boolean;
   ok: true;
   kind: 'figure' | 'stats' | 'plot';
   path: string;
   language: string;
   text: string;
-}
-
-/** Fixed allow-list on the Host; never takes a caller-provided path. */
-export function getSource(projectId: string, kind: 'figure' | 'stats'): Promise<SourceText> {
-  return request<SourceText>(`/projects/${encodeURIComponent(projectId)}/source/${kind}`, 'GET');
 }
 
 export function getVersionSource(projectId: string, versionId: string, kind: 'plot' | 'figure' | 'stats'): Promise<SourceText> {

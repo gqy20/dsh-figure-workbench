@@ -120,11 +120,11 @@ test('a same-version files event from another attempt never counts as this expor
   assert.equal(summary.guardPassedWithoutFiles, true);
 });
 
-test('legacy events without an attempt id still associate by time', () => {
+test('events without an attempt id cannot prove which files were exported', () => {
   const files = run({
     action: 'export.files-written',
     at: '2026-12-11T01:00:01.000Z',
-    details: { folder: 'legacy', files: [{ name: 'manifest.json', sha256: 'b'.repeat(64), bytes: 4 }] },
+    details: { folder: 'unmatched', files: [{ name: 'manifest.json', sha256: 'b'.repeat(64), bytes: 4 }] },
   });
   const guard = run({
     details: {
@@ -135,9 +135,8 @@ test('legacy events without an attempt id still associate by time', () => {
     },
   });
   const summary = deriveVersionReceipt(PROJECT, version(), [V1, version()], [files, guard]);
-  assert.equal(summary.guardPassedWithoutFiles, false);
-  assert.equal(summary.pass.folder, 'legacy');
-  assert.deepEqual(summary.pass.sources, ['QC-T05']);
+  assert.equal(summary.guardPassedWithoutFiles, true);
+  assert.equal(summary.pass, null);
 });
 
 test('an old export without a snapshot is not backfilled from current project evidence', () => {

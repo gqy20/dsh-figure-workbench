@@ -1,6 +1,6 @@
 {
   "name": "@gqy20/dsh-figure-workbench",
-  "version": "0.1.10",
+  "version": "0.2.0",
   "type": "module",
   "description": "Traceable research figures with scoped DSH agents, isolated Python transforms, project rules and guarded exports.",
   "exports": {

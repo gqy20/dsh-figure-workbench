@@ -6,6 +6,9 @@ export { applyRoutes } from './routes.js';
 export { evaluateExport, evidenceSnapshot, missingSummary } from './guard.js';
 export { writeExport } from './export.js';
 export { runPythonStats, pythonCommand } from './python.js';
+export { ResearchController } from './controller.js';
+export { AgentBridge } from './agent.js';
+export { initialPlan } from '../shared/research.js';
 export { modelStatus } from './model.js';
 export {
   activateVersion,

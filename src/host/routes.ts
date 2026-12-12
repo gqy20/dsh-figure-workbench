@@ -52,6 +52,8 @@ import {
   tmpDir,
 } from './paths.js';
 import { runPythonStats } from './python.js';
+import { AgentBridge, type NativeHost } from './agent.js';
+import { ResearchController } from './controller.js';
 import { generateScript, modelStatus } from './model.js';
 import { evaluateExport, evidenceSnapshot, missingSummary } from './guard.js';
 import { readArchive } from './archive.js';
@@ -67,7 +69,7 @@ interface WebServerLike {
   }): () => void;
 }
 
-export interface HostContext {
+export interface HostContext extends NativeHost {
   webServer: WebServerLike;
 }
 
@@ -161,6 +163,7 @@ function selectedOf(raw: unknown): SelectedObject {
 }
 
 export function applyRoutes(ctx: HostContext): () => void {
+  const controller = new ResearchController(new AgentBridge(ctx));
   const dispose = ctx.webServer.register({
     kind: 'prefix',
     path: ROUTE_PREFIX,
@@ -170,7 +173,7 @@ export function applyRoutes(ctx: HostContext): () => void {
         return;
       }
       try {
-        await route(req, res);
+        await route(req, res, controller);
       } catch (error) {
         if (error instanceof SyntaxError) {
           reply(res, 400, { ok: false, code: 'bad-json', message: `JSON 解析失败：${error.message}` });
@@ -182,6 +185,7 @@ export function applyRoutes(ctx: HostContext): () => void {
   });
   return () => {
     try {
+      controller.bridge.dispose();
       dispose();
     } catch {
       // The route is already gone.
@@ -189,18 +193,26 @@ export function applyRoutes(ctx: HostContext): () => void {
   };
 }
 
-async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  await ensureSeeded();
+async function route(req: IncomingMessage, res: ServerResponse, controller: ResearchController): Promise<void> {
   const parts = segmentsOf(req);
+  const withModel = <T extends object>(bundle:T) => ({ ...bundle, model:modelStatus(controller.bridge) });
   const method = req.method ?? 'GET';
 
+  if (parts[0] === 'research' && method === 'POST' && parts.length === 2) {
+    if (!req.headers['content-type']?.startsWith('application/json') || req.headers['sec-fetch-site'] === 'cross-site') {
+      reply(res,403,{ok:false,message:'需要同源 JSON 请求'});return;
+    }
+    reply(res,200,await controller.dispatch(parts[1],await readJson(req)));
+    return;
+  }
+  await ensureSeeded();
   if (parts.length === 1 && parts[0] === 'state' && method === 'GET') {
     const meta = await readMeta();
     reply(res, 200, {
       ok: true,
       projects: await listProjects(),
       lastProjectId: meta.lastProjectId,
-      model: modelStatus(),
+      model: modelStatus(controller.bridge),
       prefix: ROUTE_PREFIX,
     });
     return;
@@ -277,7 +289,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       evidenceFields: Array.isArray(body.evidenceFields) ? (body.evidenceFields as string[]) : [],
       agentsMd: asString(body.agentsMd) || (await readFile(join(PACKAGE_ROOT, 'AGENTS.md'), 'utf8').catch(() => '')),
     });
-    reply(res, 200, { ok: true, ...bundle });
+    reply(res, 200, { ok: true, ...withModel(bundle) });
     return;
   }
 
@@ -286,13 +298,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const project = await loadProject(projectId);
 
     if (parts.length === 2 && method === 'GET') {
-      reply(res, 200, { ok: true, ...(await buildBundle(projectId)) });
+      reply(res, 200, { ok: true, ...withModel(await buildBundle(projectId)) });
       return;
     }
 
     if (parts.length === 3 && parts[2] === 'activate' && method === 'POST') {
       await activateProject(projectId);
-      reply(res, 200, { ok: true, ...(await buildBundle(projectId)) });
+      reply(res, 200, { ok: true, ...withModel(await buildBundle(projectId)) });
       return;
     }
 
@@ -313,7 +325,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
             : undefined,
         evidence: Array.isArray(body.evidence) ? (body.evidence as ProjectFile['evidence']) : undefined,
       });
-      reply(res, 200, { ok: true, ...bundle });
+      reply(res, 200, { ok: true, ...withModel(bundle) });
       return;
     }
 
@@ -406,7 +418,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           left: { version: parent, receipt: parentReceipt },
           right: { version, receipt },
         },
-        ...(await buildBundle(projectId)),
+        ...withModel(await buildBundle(projectId)),
       });
       return;
     }
@@ -447,12 +459,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         scriptSource: 'manual',
         model: null,
       });
-      reply(res, 200, { ok: true, version, ...(await buildBundle(projectId)) });
+      reply(res, 200, { ok: true, version, ...withModel(await buildBundle(projectId)) });
       return;
     }
 
     if (parts.length === 5 && parts[2] === 'versions' && VERSION_ID_PATTERN.test(parts[3]) && parts[4] === 'activate' && method === 'POST') {
-      reply(res, 200, { ok: true, ...(await activateVersion(projectId, parts[3])) });
+      reply(res, 200, { ok: true, ...withModel(await activateVersion(projectId, parts[3])) });
       return;
     }
 
@@ -465,7 +477,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const instruction = asString(body.instruction).trim().slice(0, 2000);
       if (instruction.length === 0) throw Object.assign(new Error('指令为空'), { code: 'empty-instruction' });
       const selected = selectedOf(body.selected);
-      const result = await generateScript({
+      const result = await generateScript(controller.bridge, projectDir(project.id), {
         instruction,
         selected,
         groupOrder: project.groupOrder,
@@ -592,7 +604,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         scriptSource: 'model',
         model: modelInfo,
       });
-      reply(res, 200, { ok: true, version, ...(await buildBundle(projectId)) });
+      reply(res, 200, { ok: true, version, ...withModel(await buildBundle(projectId)) });
       return;
     }
 

@@ -2,7 +2,7 @@
   "name": "@gqy20/dsh-figure-workbench",
   "version": "0.1.10",
   "type": "module",
-  "description": "Interactive figure workbench for DeepSeek Harness: import grouped CSV data, edit the figure in place, compute Welch comparisons, branch on exclusions, and export guarded, auditable analysis files.",
+  "description": "Traceable research figures with scoped DSH agents, isolated Python transforms, project rules and guarded exports.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -24,7 +24,8 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "skills"
   ],
   "dsh": {
     "bundle": {
@@ -44,7 +45,7 @@
     "build": "tsc --noEmit && node scripts/build.mjs",
     "build:client": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/build.mjs && node --test tests/entry.test.mjs tests/figure.test.mjs tests/guard.test.mjs tests/receipt.test.mjs tests/python-stats.test.mjs tests/workbench.test.mjs",
+    "test": "node scripts/build.mjs && node --test tests/entry.test.mjs tests/figure.test.mjs tests/guard.test.mjs tests/receipt.test.mjs tests/python-stats.test.mjs tests/workbench.test.mjs tests/research.test.mjs",
     "test:python": "node --test tests/python-stats.test.mjs",
     "clean": "node scripts/clean.mjs",
     "pack:check": "pnpm pack --pack-destination .pack"

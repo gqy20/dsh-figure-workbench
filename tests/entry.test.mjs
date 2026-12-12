@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 test('root index.js imports the built Host and registers one prefix route', async () => {
   const entry = await import('../index.js');
-  assert.deepEqual(entry.inject, ['webServer']);
+  assert.deepEqual(entry.inject, ['webServer', 'agents', 'agentDefaultModel', 'tools']);
   assert.equal(typeof entry.apply, 'function');
 
   const routes = [];

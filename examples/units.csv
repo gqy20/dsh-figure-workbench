@@ -1,0 +1,8 @@
+sample_id,group,reading,unit,batch
+A1,A,12000,ug/L,x
+A2,A,10,mg/L,x
+A3,A,11000,ug/L,x
+B1,B,17,mg/L,y
+B2,B,16000,ug/L,y
+B3,B,19,mg/L,y
+B4,B,,mg/L,y

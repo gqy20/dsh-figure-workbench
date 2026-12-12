@@ -1,0 +1,315 @@
+import * as React from 'react';
+import { ControlIcon } from './ControlIcon';
+import type { Point, RecordRow, View } from '../../shared/research';
+
+export function SourceName({ name, sheet, row }: { name: string; sheet?: string; row?: number }) {
+  return (
+    <div className="fw-source-name">
+      <svg
+        viewBox="0 0 20 20"
+        width="17"
+        height="17"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="2.5" y="3" width="15" height="14" rx="2" />
+        <path d="M3 8h14M3 12.5h14M8 8v9" />
+      </svg>
+      <span>
+        {name}
+        {sheet && ' / ' + sheet}
+      </span>
+      {row !== undefined && <small>第 {row} 条</small>}
+    </div>
+  );
+}
+
+function Stepper({
+  label,
+  index,
+  count,
+  go,
+}: {
+  label: string;
+  index: number;
+  count: number;
+  go: (next: number) => void;
+}) {
+  const [draft, setDraft] = React.useState<string>();
+  React.useEffect(() => setDraft(undefined), [index, count]);
+  const commit = () => {
+    const n = Number(draft);
+    if (Number.isInteger(n) && n > 0 && n <= count && n !== index + 1) go(n - 1);
+    setDraft(undefined);
+  };
+  return (
+    <div className="fw-stepper">
+      <button aria-label={'上一个' + label} disabled={index < 1} onClick={() => go(index - 1)}>
+        <ControlIcon name="back" />
+      </button>
+      <input
+        aria-label={label + '序号'}
+        title="输入序号后按回车跳转"
+        inputMode="numeric"
+        maxLength={String(count).length}
+        value={draft ?? (index < 0 ? '' : String(index + 1))}
+        placeholder="—"
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            setDraft(undefined);
+          }
+        }}
+      />
+      <span>/ {count}</span>
+      <button aria-label={'下一个' + label} disabled={index >= count - 1} onClick={() => go(index + 1)}>
+        <ControlIcon name="next" />
+      </button>
+    </div>
+  );
+}
+
+function Fields({ items }: { items: [string, string | number][] }) {
+  return (
+    <dl className="fw-fields">
+      {items.map(([key, value], i) => (
+        <div key={i}>
+          <dt>{key}</dt>
+          <dd>{value === '' ? <span>（空）</span> : value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+type Focus = { record?: number; focusRow: (id: number) => void; locate: () => void };
+function SourceRecord({ view, chosen, record, focusRow, locate }: { view: View; chosen: Point } & Focus) {
+  const current = Math.max(0, chosen.records.indexOf(record ?? 0));
+  const row = view.output!.rows[chosen.records[current] - 1];
+  const plan = view.version!.plan;
+  const multi = chosen.records.length > 1;
+  return (
+    <>
+      <div className="fw-row fw-section-heading">
+        <h3>原始记录</h3>
+        {multi ? (
+          <Stepper
+            label="来源"
+            count={chosen.records.length}
+            index={current}
+            go={(i) => focusRow(chosen.records[i])}
+          />
+        ) : (
+          <button className="fw-link" onClick={locate}>
+            定位原表 #{row.id}
+          </button>
+        )}
+      </div>
+      <section className="fw-record">
+        <SourceName name={view.project!.files[row.file].name} sheet={row.sheet} row={row.row} />
+        <Fields items={Object.entries(row.raw)} />
+      </section>
+      {multi && (
+        <button className="fw-link" onClick={locate}>
+          定位原表 #{row.id}
+        </button>
+      )}
+      <h3>绘图值</h3>
+      <Fields
+        items={[
+          ...(chosen.series ? [['系列', chosen.series] as [string, string]] : []),
+          [plan.xlabel || '横坐标', chosen.x],
+          [plan.kind === 'heatmap' ? '色阶值' : plan.ylabel || '纵坐标', chosen.y],
+        ]}
+      />
+      {(plan.reduce || view.output?.grouped) && (
+        <>
+          <h3>聚合计算</h3>
+          <small>
+            共 {chosen.records.length} 条输入，当前记录的值为 {row.mapped?.y}
+          </small>
+          <pre>{plan.reduce || 'analysis.py · aggregate(ys, x, series)'}</pre>
+        </>
+      )}
+    </>
+  );
+}
+
+export function UnmatchedRecords({ view, ids }: { view: View; ids: number[] }) {
+  const [index, setIndex] = React.useState(0);
+  const row = view.output!.rows[ids[index] - 1];
+  const reason = view.output!.dropped.find((d) => d.id === row.id)?.reason;
+  return (
+    <>
+      <div className="fw-row fw-section-heading">
+        <h3>{view.version!.id} 未纳入</h3>
+        {ids.length > 1 && <Stepper label="未纳入来源" count={ids.length} index={index} go={setIndex} />}
+      </div>
+      <section className="fw-record">
+        <SourceName name={view.project!.files[row.file].name} sheet={row.sheet} row={row.row} />
+        <Fields items={Object.entries(row.raw)} />
+      </section>
+      <p className="fw-omitted">{reason || '当前版本没有对应的图形对象。'}</p>
+    </>
+  );
+}
+
+export function SourceInspector({
+  view,
+  chosen,
+  select,
+  ...focus
+}: {
+  view: View;
+  chosen?: Point;
+  select: (id: string) => void;
+} & Focus) {
+  const points = view.output?.points ?? [];
+  const index = chosen ? points.indexOf(chosen) : -1;
+  return (
+    <>
+      <div className="fw-row fw-object-line">
+        <span>图形对象</span>
+        <Stepper label="图形对象" count={points.length} index={index} go={(i) => select(points[i].id)} />
+      </div>
+      {chosen ? (
+        <SourceRecord {...focus} key={chosen.id} view={view} chosen={chosen} />
+      ) : (
+        <p className="fw-source-help">点击数据查看来源，按住 Shift 追加选择。点击标题、轴名或图例修改属性。</p>
+      )}
+    </>
+  );
+}
+
+type LinkProps = { marked?: Set<number>; jump?: (id: number) => void; target?: number };
+export function RecordTable({
+  rows,
+  view,
+  reason,
+  marked,
+  jump,
+  target,
+}: {
+  rows: RecordRow[];
+  view: View;
+  reason?: Map<number, string>;
+} & LinkProps) {
+  const anchor = React.useRef<HTMLTableRowElement>(null);
+  React.useLayoutEffect(() => {
+    anchor.current?.scrollIntoView({ block: 'nearest' });
+  }, [target]);
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row.raw)))];
+  const sources = view.project!.files;
+  return (
+    <div className="fw-table-wrap" tabIndex={0} role="region" aria-label={reason ? '未纳入明细' : '原始数据表'}>
+      <table className="fw-data-table">
+        <thead>
+          <tr>
+            <th>编号</th>
+            {reason && <th>未纳入原因</th>}
+            <th>原始位置</th>
+            {columns.map((key) => (
+              <th key={key}>{key}</th>
+            ))}
+            {!reason && view.version && (
+              <>
+                <th>系列</th>
+                <th>横坐标</th>
+                <th>绘图数值</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.id}
+              ref={target === row.id ? anchor : undefined}
+              className={marked?.has(row.id) ? 'is-linked' : ''}
+              onClick={jump && row.mapped ? () => jump(row.id) : undefined}
+            >
+              <th scope="row">
+                {jump && row.mapped ? (
+                  <button className="fw-link" title="在图中定位" aria-label={'在图中定位记录 ' + row.id}>
+                    #{row.id}
+                  </button>
+                ) : (
+                  '#' + row.id
+                )}
+              </th>
+              {reason && <td>{reason.get(row.id)}</td>}
+              <td>
+                {sources.length > 1 && sources[row.file].name + ' '}
+                {row.sheet && row.sheet + ' · '}第 {row.row} 条
+              </td>
+              {columns.map((key) => (
+                <td key={key}>{!Object.hasOwn(row.raw, key) ? '—' : row.raw[key] || '（空）'}</td>
+              ))}
+              {!reason &&
+                view.version &&
+                (row.mapped ? (
+                  <>
+                    <td>{row.mapped.series || '—'}</td>
+                    <td>{row.mapped.x}</td>
+                    <td>{row.mapped.y}</td>
+                  </>
+                ) : (
+                  <td colSpan={3}>未纳入</td>
+                ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function DataRecords({
+  view,
+  dropped = false,
+  ...links
+}: { view: View; dropped?: boolean } & LinkProps) {
+  const [page, setPage] = React.useState(Math.floor(((links.target ?? 1) - 1) / 15));
+  React.useEffect(() => {
+    if (links.target) setPage(Math.floor((links.target - 1) / 15));
+  }, [links.target]);
+  const output = view.output!;
+  const total = dropped ? output.dropped.length : output.rows.length;
+  const start = page * 15;
+  const slice = dropped ? output.dropped.slice(start, start + 15) : [];
+  const rows = dropped ? slice.map((d) => output.rows[d.id - 1]) : output.rows.slice(start, start + 15);
+  return (
+    <>
+      <div className="fw-row fw-section-heading">
+        <h3>
+          {dropped ? '未纳入记录' : '原始记录与转换结果'} · {total}
+        </h3>
+        {total > 15 && (
+          <Stepper
+            label={dropped ? '未纳入分页' : '记录分页'}
+            index={page}
+            count={Math.ceil(total / 15)}
+            go={setPage}
+          />
+        )}
+      </div>
+      <RecordTable
+        key={page}
+        {...links}
+        view={view}
+        rows={rows}
+        reason={dropped ? new Map(slice.map((d) => [d.id, d.reason])) : undefined}
+      />
+    </>
+  );
+}

@@ -20,6 +20,7 @@ import {
   sharedCompareDomain,
   useWorkbench,
 } from '../store';
+import { ResearchPanel } from './ResearchPanel';
 import { STYLES } from '../styles';
 import { FigureCanvas } from '../components/FigureCanvas';
 import { InstructionPanel } from '../components/InstructionPanel';
@@ -41,6 +42,12 @@ export interface WorkbenchPanelProps {
 }
 
 export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
+  const [classic,setClassic]=React.useState(()=>localStorage.getItem('dshfw-mode')==='classic');
+  const change=(mode:boolean)=>{localStorage.setItem('dshfw-mode',mode?'classic':'research');setClassic(mode);};
+  return classic?<ClassicPanel t={t} research={()=>change(false)}/>:<ResearchPanel classic={()=>change(true)}/>;
+}
+
+function ClassicPanel({t,research}: WorkbenchPanelProps & {research:()=>void}){
   const state = useWorkbench();
   const [receiptOpen, setReceiptOpen] = React.useState(false);
   const [exportOpen, setExportOpen] = React.useState(false);
@@ -112,6 +119,7 @@ export function WorkbenchPanel({ t }: WorkbenchPanelProps): React.ReactElement {
         <button type="button" className="dshfw-btn dshfw-btn-sm" disabled={state.busy !== null} onClick={() => setImportOpen(true)}>
           {t('project.import')}
         </button>
+        <button type="button" className="dshfw-btn dshfw-btn-sm" disabled={state.busy!==null} onClick={research}>通用分析</button>
         <span className="dshfw-header-spacer" />
         {dirty ? <>
           <button type="button" className="dshfw-btn dshfw-btn-sm dshfw-btn-quiet" disabled={state.busy !== null} onClick={resetDraft}>{t('action.reset')}</button>

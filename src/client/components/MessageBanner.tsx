@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ControlIcon } from './ControlIcon';
 import type { Message } from '../store';
 import type { Translate } from '../i18n';
 
@@ -27,7 +28,7 @@ export function MessageBanner({ message, t, onDismiss, compact = false }: Messag
         ) : null}
       </div>
       <button type="button" className="dshfw-dismiss" aria-label={t('action.close')} onClick={onDismiss}>
-        ×
+        <ControlIcon name="close" />
       </button>
     </div>
   );

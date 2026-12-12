@@ -5,6 +5,7 @@ import {
   tryConventionalInstruction,
   useWorkbench,
 } from '../store';
+import { Composer } from './Composer';
 import { SelectionTools } from './SelectionTools';
 
 export interface InstructionPanelProps {
@@ -32,25 +33,8 @@ export function InstructionPanel({ t }: InstructionPanelProps): React.ReactEleme
       <section className="dshfw-composer-section">
         <h3>{t('edit.command')}</h3>
         {state.model?.available === false ? <span className="dshfw-hint" role="status" title={state.model.hint}>{t('status.modelOff')}</span> : null}
-        <div className="dshfw-composer">
-          <textarea
-            className="dshfw-textarea"
-            rows={2}
-            value={instruction}
-            placeholder={t('edit.placeholder')}
-            onChange={(event) => setInstruction(event.target.value)}
-            onKeyDown={(event) => {
-              if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            aria-label={t('instruction.title')}
-          />
-          <button type="button" className="dshfw-btn dshfw-btn-primary dshfw-btn-sm" title={t('instruction.send') + ' (Ctrl / ⌘ + Enter)'} aria-label={t('instruction.send')} disabled={busy || instruction.trim().length === 0} onClick={submit}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 13V3m-4 4 4-4 4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
-        </div>
+        <Composer value={instruction} onChange={setInstruction} onSend={submit} busy={busy}
+          placeholder={t('edit.placeholder')} label={t('instruction.title')} sendLabel={t('instruction.send')} />
       </section>
     </div>
   );

@@ -299,7 +299,7 @@ export function ImportDialog({ t }: ImportDialogProps): React.ReactElement | nul
                 onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void chooseCsv(file); }}
               />
               <span className="dshfw-subbar-spacer" />
-              <button type="button" className="dshfw-btn dshfw-btn-sm" onClick={() => configRef.current?.click()}>
+              <button type="button" className="dshfw-btn" onClick={() => configRef.current?.click()}>
                 任务 JSON（可选）
               </button>
               <input

@@ -1,11 +1,11 @@
 /** Interactive grouped scatter plot. The Host exports the same geometry to SVG. */
 import * as React from 'react';
+import { Marker } from './Marker';
 import { layoutFigure } from '../../shared/figure';
 import type { Domain, FigureLayout } from '../../shared/figure';
 import type {
   FigureSpec,
   GroupStats,
-  MarkerShape,
   PrimaryComparison,
   SampleRow,
   SelectedObject,
@@ -29,41 +29,6 @@ export interface FigureCanvasProps {
   onSelectGroup?: (group: string) => void;
   onLabelDrag?: (sampleId: string, dx: number, dy: number) => void;
   onLabelNudge?: (sampleId: string, deltaX: number, deltaY: number) => void;
-}
-
-interface ShapeProps {
-  shape: MarkerShape;
-  x: number;
-  y: number;
-  color: string;
-  size?: number;
-}
-
-function markerElement(shape: MarkerShape, x: number, y: number, color: string, size = 1): React.ReactElement {
-  const r = 5 * size;
-  switch (shape) {
-    case 'triangle-open':
-      return (
-        <path
-          d={`M ${x} ${y - r * 1.2} L ${x + r * 1.12} ${y + r * 0.84} L ${x - r * 1.12} ${y + r * 0.84} Z`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.8}
-          strokeLinejoin="round"
-        />
-      );
-    case 'square':
-      return <rect x={x - r * 0.88} y={y - r * 0.88} width={r * 1.76} height={r * 1.76} rx={1} fill={color} />;
-    case 'diamond':
-      return <path d={`M ${x} ${y - r * 1.2} L ${x + r * 1.2} ${y} L ${x} ${y + r * 1.2} L ${x - r * 1.2} ${y} Z`} fill={color} />;
-    case 'circle':
-    default:
-      return <circle cx={x} cy={y} r={r} fill={color} />;
-  }
-}
-
-function Marker(props: ShapeProps): React.ReactElement {
-  return markerElement(props.shape, props.x, props.y, props.color, props.size ?? 1);
 }
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif";

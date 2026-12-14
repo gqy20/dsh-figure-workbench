@@ -41,6 +41,9 @@ test('lesson data, review, version-bound policy and raw bytes', async () => {
   });
   const id = p.id,
     plan = initialPlan(p.profiles[0]);
+  const instructions = (await readFile('AGENTS.md', 'utf8')).trim();
+  assert.equal(p.policy.instructions, instructions);
+  assert.equal(await readFile(join(root(id), 'workspace', 'AGENTS.md'), 'utf8'), instructions);
   const v = await local.dispatch('run', { id, plan });
   assert.equal(v.output.points.length, 22);
   assert.deepEqual(
@@ -406,6 +409,7 @@ test('one import accepts a task JSON with a non-CSV table and preserves configur
   const mapping = { sampleId: '编号', group: '处理', value: '读数' };
   const config = {
     mapping,
+    agentsMd: '按任务约定复核原始温度。',
     primaryPair: ['升温', '常温'],
     groupOrder: ['常温', '升温'],
     evidence: [
@@ -429,6 +433,7 @@ test('one import accepts a task JSON with a non-CSV table and preserves configur
     ],
   });
   const id = p.id;
+  assert.equal(p.policy.instructions, config.agentsMd);
   const ref = await reference({ id, points: [] });
   const result = await ref.invoke('figure_welch');
   assert.equal(result.primary.key, '升温-常温');

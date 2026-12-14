@@ -1,3 +1,4 @@
+import instructions from '../../AGENTS.md';
 import { layoutFigure, normalizeFigure, PALETTE } from './figure.js';
 import type { ColumnMapping, EvidenceRecord, FigureSpec, StatsReceipt } from './types.js';
 export interface WelchTask {
@@ -169,8 +170,7 @@ export interface View {
   path?: string;
 }
 export const defaultPolicy: Policy = {
-  instructions:
-    '原始文件只读。明确单位和缺失值处理方式。不得根据结果选择性删除观测。正式导出前逐项审核被排除的记录。',
+  instructions: instructions.trim(),
   rules: '统一量纲后才可合并。请写清横轴与纵轴含义，保留所有缺失记录的原始位置和排除原因。',
   check: 'True if points or plan["kind"] == "table" else "缺少可核对的图形对象"',
 };

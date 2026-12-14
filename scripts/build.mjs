@@ -22,6 +22,7 @@ async function bundle(options) {
   const result = await build({
     absWorkingDir: root,
     bundle: true,
+    loader: { '.md': 'text' },
     write: false,
     legalComments: 'none',
     charset: 'utf8',

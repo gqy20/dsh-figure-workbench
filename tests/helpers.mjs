@@ -40,7 +40,7 @@ function runToFiles(args, outPath, errPath) {
       cwd: ROOT,
       windowsHide: true,
       stdio: ['ignore', outFd, errFd],
-      env: process.env,
+      env: { ...process.env, PYTHONUTF8: '1' },
     });
     const timer = setTimeout(() => {
       child.kill();

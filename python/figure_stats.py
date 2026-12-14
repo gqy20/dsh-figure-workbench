@@ -501,6 +501,11 @@ def failure(code: str, message: str, details: dict | None = None) -> dict:
 
 
 def main() -> int:
+    # Keep JSON output UTF-8 on every platform; Windows pipes may default to a
+    # legacy code page (cp1252/cp936) that cannot represent Chinese labels.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Grouped Welch statistics for the figure workbench")
     parser.add_argument("--request", required=True, help="Path to the JSON request file")
     args = parser.parse_args()

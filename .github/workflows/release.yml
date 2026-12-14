@@ -4,6 +4,7 @@ on:
     branches: [main]
     tags: ['v*.*.*']
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -35,16 +36,17 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
       - run: pnpm run check
       - name: Prepare release notes from CHANGELOG.md
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
-          mkdir release-assets
+          mkdir -p release-assets
           node scripts/release-notes.mjs > release-assets/RELEASE_NOTES.md
           cat release-assets/RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
       - name: Pack and verify installation
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          mkdir -p release-assets
           pnpm pack --pack-destination release-assets
           archive=$(realpath release-assets/*.tgz)
           mkdir "$RUNNER_TEMP/install"
@@ -55,13 +57,13 @@ jobs:
           cd "$GITHUB_WORKSPACE/release-assets"
           sha256sum *.tgz > SHA256SUMS
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'Linux' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         with:
           name: release-assets
           path: release-assets/
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: check
     runs-on: ubuntu-latest
     concurrency: release-${{ github.ref }}

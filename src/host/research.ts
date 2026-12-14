@@ -5,20 +5,33 @@ import {
   bindSamples,
   requiredEvidence,
   writeStatistics,
-  statsFiles,
   studyConfig,
   evidenceSnapshotFor,
 } from './welch.js';
 import { welchPlan } from '../shared/research.js';
 import type { EvidenceRecord } from '../shared/types.js';
-import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { appendFile, readFile, writeFile, copyFile, rename, mkdir, readdir, rm } from 'node:fs/promises';
+import { readFile, writeFile, copyFile, mkdir, readdir, rm } from 'node:fs/promises';
 import { capabilities, executable } from './runtime.js';
-import { join, basename, dirname } from 'node:path';
-import { dataRoot, PACKAGE_ROOT } from './paths.js';
+import { join, basename } from 'node:path';
+import { artifacts, projectRunner, runner, writeExport } from './archive.js';
+import { PACKAGE_ROOT } from './paths.js';
+import {
+  directory,
+  hash,
+  journal,
+  loadManifest,
+  log,
+  manifestDigest,
+  persist,
+  readProjectFile,
+  researchRoot,
+  serialize,
+  uid,
+  workDir,
+} from './storage.js';
+export { activity, journal, log, workDir } from './storage.js';
 import {
   defaultPolicy,
   type Plan,
@@ -27,85 +40,30 @@ import {
   type Revision,
   type View,
   type Policy,
-  type Journal,
   type RuleDraft,
 } from '../shared/research.js';
 
-const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
-const root = () => join(dataRoot(), 'research');
 const json = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, 'utf8'));
-const serialize = (v: unknown) => JSON.stringify(v, null, 2);
-const directory = (id: string) => {
-  if (!/^w-[a-f0-9]{32}$/.test(id)) throw Error('无效项目');
-  return join(root(), id);
-};
-const uid = () => randomUUID().replaceAll('-', '');
-const manifest = (id: string) => join(directory(id), 'project.json');
+export const editToken = (project: Research) => hash(serialize([manifestDigest(project), project.policy]));
+
 export async function loadResearch(id: string) {
-  const project = await json<Research>(manifest(id));
-  if (project.schemaVersion !== 2 || project.id !== id) throw Error('该项目格式不匹配，请重新导入数据');
-  const instructions = await readFile(join(workDir(id), 'AGENTS.md'), 'utf8');
-  const rules = await readFile(join(workDir(id), 'rules', 'analysis.md'), 'utf8');
-  project.policy = {
-    instructions: str(instructions, 12000),
-    rules: str(rules, 12000),
-    check: project.policy.check,
-    study: project.policy.study,
-  };
-  return project;
-}
-export const workDir = (id: string) => join(directory(id), 'workspace');
-async function persist(p: Research) {
-  const tmp = manifest(p.id) + '.' + uid();
-  await writeFile(tmp, serialize(p));
-  await rename(tmp, manifest(p.id));
-}
-// Windows may briefly keep a newly written directory open. Retry only the atomic rename.
-async function publishDirectory(temp: string, dest: string) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await rename(temp, dest);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== 'win32' || attempt >= 4 || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
-      await delay(40 * 2 ** attempt);
-    }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const project = await loadManifest(id);
+    const [instructions, rules] = await Promise.all([
+      readProjectFile(project, 'workspace/AGENTS.md'),
+      readProjectFile(project, 'workspace/rules/analysis.md'),
+    ]);
+    if (manifestDigest(await loadManifest(id)) !== manifestDigest(project)) continue;
+    project.policy = {
+      instructions: instructions === null ? project.policy.instructions : str(instructions, 12000),
+      rules: rules === null ? project.policy.rules : str(rules, 12000),
+      check: project.policy.check,
+      study: project.policy.study,
+    };
+    return project;
   }
+  throw Error('项目正在更新，请重新打开项目后再操作');
 }
-const counters = new Map<string, number>();
-export async function journal(id: string) {
-  return (await readFile(join(directory(id), 'events.jsonl'), 'utf8'))
-    .trim()
-    .split('\n')
-    .slice(-150)
-    .map((line) => JSON.parse(line) as Journal);
-}
-export async function activity(id: string, since?: number) {
-  const tick = counters.get(id) ?? 0;
-  if (since === tick) return { tick };
-  return { tick, log: await journal(id) };
-}
-export async function log(id: string, event: string, message: string, version = '') {
-  const entry = { time: new Date().toISOString(), event, message: message.slice(0, 6000), version };
-  await appendFile(join(directory(id), 'events.jsonl'), JSON.stringify(entry) + '\n');
-  counters.set(id, (counters.get(id) ?? 0) + 1);
-}
-const runner = ['research.py', 'research.py.lock'];
-const projectRunner = ['project_env.py', 'worker.py', 'isolation.py'];
-const artifacts = (plan: Plan) => [
-  'request.json',
-  'result.json',
-  'table.json',
-  'analysis.json',
-  'validation.json',
-  ...(plan.kind === 'table' ? [] : ['figure.svg']),
-  'clean.csv',
-  ...(plan.welch ? statsFiles : []),
-  ...runner,
-  ...(plan.mode === 'full'
-    ? [...projectRunner, 'analysis.py', 'pyproject.toml', 'uv.lock', '.python-version', 'environment.json']
-    : []),
-];
 
 async function prepareProject(dir: string, p: Research, plan: Plan) {
   if (process.platform !== 'win32') throw Error('完整科研模式需要 Windows AppContainer');
@@ -344,8 +302,15 @@ export async function stageRule(p: Research, version: string, input: unknown, si
       reason,
       tests: cases.map((item, i) => ({ version: item.id, before: results[i][0], after: results[i][1] })),
     };
+    const previous = p.proposal;
     p.proposal = proposal;
-    await persist(p);
+    try {
+      await persist(p);
+    } catch (error) {
+      if (previous) p.proposal = previous;
+      else delete p.proposal;
+      throw error;
+    }
     await log(p.id, 'rules.proposed', reason, v.id);
     return proposal;
   } catch (error) {
@@ -386,10 +351,12 @@ export async function saveRules(p: Research, raw: Policy, draft?: RuleDraft) {
     next: ruleText(p.policy),
     tests: draft?.tests ?? [],
   });
-  await mkdir(join(workDir(p.id), 'rules'), { recursive: true });
-  await writeFile(join(workDir(p.id), 'rules', 'analysis.md'), p.policy.rules ?? '');
-  await writeFile(join(workDir(p.id), 'AGENTS.md'), p.policy.instructions);
-  await persist(p);
+  await persist(p, {
+    files: [
+      { name: 'workspace/rules/analysis.md', text: p.policy.rules ?? '' },
+      { name: 'workspace/AGENTS.md', text: p.policy.instructions },
+    ],
+  });
   await log(p.id, 'rules.changed', draft?.reason ?? '手动更新规则，重新分析后生效');
 }
 export function revision(p: Research, id?: string) {
@@ -530,9 +497,13 @@ export async function analyze(
       dropped: out.dropped.length,
       verdict: out.verdict,
     };
-    await publishDirectory(temp, join(dir, id));
     p.versions.push(v);
-    await persist(p);
+    try {
+      await persist(p, { version: { id, staging: temp } });
+    } catch (error) {
+      p.versions.pop();
+      throw error;
+    }
     await log(
       p.id,
       'transform.completed',
@@ -610,20 +581,16 @@ export async function validate(p: Research, v: Revision) {
   const result = await verified(p, v, true, true);
   await log(p.id, 'check.policy', '当前规则与留版一致，分析检查通过', v.id);
   if (result.dropped.length) {
-    const review = await json<{ reason: string; digest: string; evidence?: EvidenceRecord[] }>(
-      join(directory(p.id), v.id, 'review.json'),
-    ).catch(() => null);
+    const text = await readProjectFile(p, v.id + '/review.json');
+    if (text !== null && hash(text) !== v.hashes['review.json'])
+      throw Error('复核记录已改变，请重新复核');
+    const review = text === null ? null : JSON.parse(text) as ReviewRecord;
     evidenceSnapshotFor(
       v.requiredEvidence,
       p.policy.study?.evidence,
       review?.evidence,
       p.policy.study?.requirements,
     );
-    if (
-      review &&
-      hash(await readFile(join(directory(p.id), v.id, 'review.json'))) !== v.hashes['review.json']
-    )
-      throw Error('复核记录已改变，请重新复核');
     if (v.requiredEvidence.length)
       await log(p.id, 'check.evidence', v.requiredEvidence.join('、') + ' 的排除证据已核对', v.id);
     if (!review?.reason.trim() || review.digest !== v.hashes['result.json'])
@@ -632,89 +599,53 @@ export async function validate(p: Research, v: Revision) {
   }
   await log(p.id, 'check.passed', '已满足本版导出条件', v.id);
 }
+type ReviewRecord = { reason: string; digest: string; evidence?: EvidenceRecord[] };
 export async function review(p: Research, v: Revision, reason: string, evidence?: EvidenceRecord[]) {
   const output = await verified(p, v);
   if (!str(reason).trim() || !output.dropped.length) throw Error('请填写实际依据');
-  await writeFile(
-    join(directory(p.id), v.id, 'review.json'),
-    serialize({
-      time: new Date().toISOString(),
-      reason,
-      records: output.dropped,
-      evidence: evidenceSnapshotFor(
-        v.requiredEvidence,
-        p.policy.study?.evidence,
-        evidence,
-        p.policy.study?.requirements,
-      ),
-      digest: v.hashes['result.json'],
-    }),
-  );
-  v.hashes['review.json'] = hash(await readFile(join(directory(p.id), v.id, 'review.json')));
-  await persist(p);
+  const text = serialize({
+    time: new Date().toISOString(),
+    reason,
+    records: output.dropped,
+    evidence: evidenceSnapshotFor(
+      v.requiredEvidence,
+      p.policy.study?.evidence,
+      evidence,
+      p.policy.study?.requirements,
+    ),
+    digest: v.hashes['result.json'],
+  });
+  v.hashes['review.json'] = hash(text);
+  await persist(p, { files: [{ name: v.id + '/review.json', text }] });
   await log(p.id, 'review.recorded', reason, v.id);
 }
 export async function deliver(p: Research, v: Revision) {
-  const root = directory(p.id),
-    temp = join(root, 'pending-' + uid()),
-    dest = join(root, 'export-' + v.id + '-' + uid().slice(0, 8));
   try {
     await validate(p, v);
-    await mkdir(temp);
-    const names = [
-      ...artifacts(v.plan),
-      ...p.files.map((_, i) => 'input-' + i),
-      ...(v.dropped ? ['review.json'] : []),
-    ];
-    for (const name of names) {
-      const bytes = await readFile(join(root, v.id, name));
-      const expected = v.hashes[name] ?? p.files[Number(name.split('-')[1])]?.sha256;
-      if (expected && hash(bytes) !== expected) throw Error('复制时归档已改变');
-      await mkdir(dirname(join(temp, name)), { recursive: true });
-      await writeFile(join(temp, name), bytes);
-    }
-    const command = v.plan.welch ? 'node replay.mjs' : 'uv run --locked research.py';
-    const reviewHash = v.dropped ? hash(await readFile(join(temp, 'review.json'))) : undefined;
-    await writeFile(
-      join(temp, 'manifest.json'),
-      serialize({ version: v, files: p.files, command, reviewHash }),
-    );
-    await writeFile(
-      join(temp, 'README.txt'),
-      (v.plan.mode === 'full'
-        ? '完整科研模式需要 Windows AppContainer。analysis.py 为本次执行代码，uv.lock、.python-version 和 environment.json 记录依赖和解释器。请先核对代码和归档指纹。\\n'
-        : '') +
-        (v.plan.welch ? 'replay.mjs 在临时目录从原件重做清洗、统计与绘图，逐步核对归档指纹和回执。\n' : '') +
-        '在本目录执行 ' +
-        command +
-        ' 可重算。input-N 是原始文件，名称与指纹见 manifest.json。request.json 包含处理代码与规则。result.json 保存逐条映射与排除原因。请勿公开包含敏感数据的原始文件。',
-    );
-    await publishDirectory(temp, dest);
-    await log(p.id, 'export.completed', dest, v.id);
-    return dest;
-  } catch (e) {
-    await log(p.id, 'export.blocked', String(e), v.id);
-    throw e;
-  } finally {
-    await rm(temp, { force: true, recursive: true });
+    const destination = await writeExport(p, v);
+    await log(p.id, 'export.completed', destination, v.id);
+    return destination;
+  } catch (error) {
+    await log(p.id, 'export.blocked', String(error), v.id);
+    throw error;
   }
 }
 export async function view(id: string, version: string): Promise<View> {
-  await mkdir(root(), { recursive: true });
+  const root = researchRoot();
+  await mkdir(root, { recursive: true });
   const projects: View['projects'] = [];
-  for (const key of await readdir(root())) {
-    const p = await json<Research>(join(root(), key, 'project.json')).catch(() => null);
-    if (p?.schemaVersion === 2 && p.id === key) projects.push({ id: key, name: p.name });
+  for (const key of await readdir(root)) {
+    const p = await loadManifest(key).catch(() => null);
+    if (p) projects.push({ id: key, name: p.name });
   }
   if (!id) return { projects, log: [], capabilities: capabilities() };
   const project = await loadResearch(id),
     v = revision(project, version);
   const log = await journal(id);
   const output = await readOutput(project, v);
-  const review = v
-    ? await json<{ reason: string; digest: string; evidence?: EvidenceRecord[] }>(
-        join(directory(id), v.id, 'review.json'),
-      ).catch(() => null)
+  const reviewText = v && await readProjectFile(project, v.id + '/review.json');
+  const review = v && reviewText && hash(reviewText) === v.hashes['review.json']
+    ? JSON.parse(reviewText) as ReviewRecord
     : null;
   const svg =
     v && v.plan.kind !== 'table' ? await readFile(join(directory(id), v.id, 'figure.svg')) : undefined;
@@ -723,6 +654,7 @@ export async function view(id: string, version: string): Promise<View> {
     projects,
     capabilities: capabilities(),
     project,
+    editToken: editToken(project),
     version: v,
     output,
     evidence: review && v && review.digest === v.hashes['result.json'] ? review.evidence : undefined,

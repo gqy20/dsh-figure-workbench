@@ -24,16 +24,21 @@ pnpm run release:notes
 
 根 `index.js` 注册宿主路由。构建脚本生成 `host/`、`shared/` 和 `client.js`。检查安装包时应在干净的配置目录里运行 `node scripts/check-install.mjs <配置目录>`，确认入口与运行资源均可加载。安装检查还会确认随包手册和默认约定可用，并排除内部设计与计划文档。
 
+比较两个解包或安装后的插件目录时，运行 `node scripts/check-upgrade.mjs <旧版包目录> <候选包目录>`。脚本用旧版建立脱敏项目，再由候选版读取历史规则和复核，执行导出复算与换数据复用。
+
 ## 手动验收
 
+客户端切换回归可用 `pnpm run build:client` 后运行 `node --test tests/client-switching.test.mjs`。它模拟迟到的响应；下面的步骤用于独立 DSH 配置中的实机验收。
+
 - 按 [README 入门步骤](README.md#画出第一张图) 用 uv 运行示例，核对 S03 的位置、未纳入记录、版本对比和导出复算。
+- 在旧项目加载对比时切换到另一项目，再切换会话。核对图、来源选择、过程提示和对话关联均对应当前画布。切换失败时确认原项目的选择仍在，焦点回到项目选择器。
 - 在 1440 × 900 和 1152 × 720 窗口中，检查点选前后工具位置、左右导航高度和图形边界。多选后定位原表，翻页后再次定位。切换转换结果和未纳入记录，检查复核入口、试算对比和跨版本联动。连续试算后依次对比二、三、四版，核对记录差异、放大还原、移出及重新添加版本。
 - 在 Windows 完整科研模式下，检查 Agent 只提交脚本和依赖草案，继续对话修订后仍须确认才执行。核对版本保存的依赖锁和运行环境。
 - 在同一项目中从普通散点图继续做 Welch 检验，核对点选、标注拖动、版本和原生会话引用。用 [lesson9 和 demo-b](docs/grouped-statistics.md) 分别验证缺少证据时退回、有记录时可以复核导出。检查归档的统计脚本、输入和重绘结果。
 
 ## 发布
 
-日常变化先写入 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]`。发版时将对应条目移至 `## [X.Y.Z] - YYYY-MM-DD`，同步修改包版本，运行 `pnpm run release:notes`。只有正式版使用 latest。preview、beta、rc 分别使用 preview、beta、next，GitHub 标为预发布。
+日常变化先写入 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]`。更新包版本时为对应条目建立 `## [X.Y.Z]` 小节并运行 `pnpm run release:notes`。可以手动运行 GitHub Actions 的 Check and release 工作流，验证双平台测试及安装包。正式发布时补上发布日期。只有正式版使用 latest。preview、beta、rc 分别使用 preview、beta、next，GitHub 标为预发布。
 
 Linux 和 Windows 都运行检查。完整科研模式的 AppContainer 测试在 Windows 执行。Linux 生成并试装唯一的发布包，两个平台均通过后才会发布。发布后比对 npm 分发标签、GitHub 正文、附件 SHA-256 和 npm 包。失败重试前先检查已有版本及其完整性。
 

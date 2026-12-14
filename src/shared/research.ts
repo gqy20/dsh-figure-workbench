@@ -154,6 +154,7 @@ export interface Journal {
   version: string;
 }
 export interface View {
+  editToken?: string;
   evidence?: EvidenceRecord[];
   capabilities?: { uv: boolean; full: boolean; stats: boolean };
   projects: { id: string; name: string }[];

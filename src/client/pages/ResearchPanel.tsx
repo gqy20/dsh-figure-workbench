@@ -57,9 +57,14 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
   const [reason, setReason] = React.useState('');
   const [busy, setBusy] = React.useState('');
   const [error, setError] = React.useState('');
+  const [requestScope] = React.useState(() => ({ current: new AbortController() }));
+  const requestSignal = requestScope.current.signal;
+  React.useLayoutEffect(() => () => requestScope.current.abort(), [requestScope]);
   const [sidebar, setSidebar] = React.useState<'source' | 'properties'>('source');
   const inspector = React.useRef<HTMLDivElement>(null);
+  const projectPicker = React.useRef<HTMLSelectElement>(null);
   const input = React.useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = React.useState(false);
   const p = view.project,
     v = view.version,
     out = view.output;
@@ -84,7 +89,15 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
   const sampleId =
     chosen?.records.length === 1 ? out?.rows[chosen.records[0] - 1]?.raw[sampleField] : undefined;
   const draftId = (p?.id ?? '') + '/' + (v?.id ?? '') + '/';
-  const running = useResearchActivity(p?.id, watchRunning, !!busy, setView, setError);
+  const switching = ['switch', 'import', 'reuse'].includes(busy);
+  const running = useResearchActivity(
+    switching ? undefined : p?.id,
+    watchRunning,
+    !!busy,
+    requestSignal,
+    setView,
+    setError,
+  );
   const draftKey = draftId + ids.join(',');
   const select = (next: string[], add = false, source?: number) => {
     const merged = new Set(add ? ids : []);
@@ -138,6 +151,13 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
   const reviewing = !!reason || !!(evidence !== view.evidence && evidence.length);
   const canLeave = () =>
     !(dirty || rulesDirty || reviewing) || window.confirm('放弃待确认的方案或未保存的修改？');
+  function startRequest(action: string) {
+    requestScope.current.abort();
+    requestScope.current = new AbortController();
+    setBusy(action);
+    setError('');
+    return requestScope.current.signal;
+  }
   async function addComparison(version: string) {
     if (
       busy ||
@@ -148,19 +168,19 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
       others.some((o) => o.version?.id === version)
     )
       return;
-    setBusy('compare');
-    setError('');
+    const signal = startRequest('compare');
     try {
       const data = await call('view', { id: p.id, version });
+      if (signal.aborted) return;
       if (data.project?.id !== p.id || !data.output || data.version?.id !== version)
         throw Error('未能读取该版本');
       setSidebar('source');
       setOthers((old) => [...old, data]);
       setMissing([]);
     } catch (e) {
-      setError((e as Error).message);
+      if (!signal.aborted) setError((e as Error).message);
     } finally {
-      setBusy('');
+      if (!signal.aborted) setBusy('');
     }
   }
   const compare = tab === '版本' ? others.map((o) => o.version!.id) : [];
@@ -177,24 +197,26 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
     p?.name ||
     '';
   function applyView(data: View, action: string, next?: Tab) {
+    const projectChanged = data.project?.id !== p?.id;
     const proposalChanged = data.project?.proposal?.id !== p?.proposal?.id;
     setView(data);
     setEvidence(data.evidence ?? []);
 
     if (['view', 'decideRule', 'revertRule', 'reuse', 'import', 'run', 'agent', 'trial'].includes(action)) {
       setPlan(data.projectDraft ?? data.version?.plan);
-      if (action !== 'agent' || data.version?.id !== v?.id) {
+      if (projectChanged || action !== 'agent' || data.version?.id !== v?.id) {
         // Match by source records, never by the ordinal p1/p2 of a different version.
         const retained =
-          action === 'agent' && marked.size
+          !projectChanged && action === 'agent' && marked.size
             ? data.output?.points.filter((point) => point.records.every((row) => marked.has(row))) ?? []
             : [];
         const covered = new Set(retained.flatMap((point) => point.records));
         select(covered.size === marked.size ? retained.map((point) => point.id) : []);
         setDataTab(data.version?.plan.kind === 'table' ? '清洗结果' : '原始记录');
         setBrush(false);
-        setOthers(data.trialBase ? [data.trialBase] : action === 'trial' ? [view] : []);
+        setOthers(projectChanged ? [] : data.trialBase ? [data.trialBase] : action === 'trial' ? [view] : []);
       }
+      if (projectChanged) setDragging(false);
       setReason('');
       setDirty(false);
       setPending(!!data.projectDraft);
@@ -222,37 +244,47 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
     else if (next)
       setTab(next === '图形' && (!data.version || data.version.plan.kind === 'table') ? '数据' : next);
   }
-  async function run(action: string, extra: Record<string, unknown> = {}, next?: Tab) {
-    if (busy) return;
+  async function run(
+    action: string,
+    extra: Record<string, unknown> | (() => Promise<Record<string, unknown>>) = {},
+    next?: Tab,
+  ) {
+    const switchProject = action === 'switch';
+    if (busy && !switchProject) return;
     if (reviewing && ['run', 'trial', 'rules'].includes(action) && !canLeave()) return;
-    setError('');
-    setBusy(action);
+    const signal = startRequest(action);
+    const method = switchProject ? 'view' : action;
     try {
-      const data = await call(action, { ...ctx, ...extra });
-
-      applyView(data, action, next);
+      const params = typeof extra === 'function' ? await extra() : extra;
+      if (signal.aborted) return;
+      const editToken = ['view', 'import'].includes(method) ? undefined : view.editToken;
+      const data = await call(method, { ...ctx, ...params, editToken });
+      if (signal.aborted) return;
+      if (switchProject && (data.project?.id ?? '') !== params.id) throw Error('未能打开该项目');
+      applyView(data, method, next);
     } catch (e) {
+      if (signal.aborted) return;
       if (action === 'export' && v?.dropped) openData('未纳入');
       setError(String((e as Error).message));
+      if (switchProject) projectPicker.current?.focus();
     } finally {
-      setBusy('');
+      if (!signal.aborted) setBusy('');
     }
   }
   React.useEffect(() => {
-    let stopped = false;
+    const signal = startRequest('restore');
     const id = localStorage.getItem(storageKey) ?? '';
     void call('view', { id })
-      .catch(() => call('view', {}))
+      .catch(() => signal.aborted ? undefined : call('view', {}))
       .then((data) => {
-        if (stopped) return;
-        applyView(data, 'view', '图形');
+        if (!signal.aborted && data) applyView(data, 'view', '图形');
       })
       .catch((e) => {
-        if (!stopped) setError(e.message);
+        if (!signal.aborted) setError(e.message);
+      })
+      .finally(() => {
+        if (!signal.aborted) setBusy('');
       });
-    return () => {
-      stopped = true;
-    };
   }, [storageKey]);
   async function upload(files: FileList | null, reuse = false) {
     if (!files?.length || busy || !canLeave()) return;
@@ -261,15 +293,11 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
       setError('文件合计请控制在 14 MiB 内');
       return;
     }
-    try {
-      await run(
-        reuse ? 'reuse' : 'import',
-        { files: await Promise.all(list.map(asFile)) },
-        reuse ? '图形' : '数据',
-      );
-    } catch (e) {
-      setError(String(e));
-    }
+    await run(
+      reuse ? 'reuse' : 'import',
+      async () => ({ files: await Promise.all(list.map(asFile)) }),
+      reuse ? '图形' : '数据',
+    );
   }
   function edit(patch: Partial<Plan>) {
     if (plan) {
@@ -277,7 +305,6 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
       setDirty(true);
     }
   }
-  const [dragging, setDragging] = React.useState(false);
   const importButton = (
     <button
       title="点击或拖入文件 · CSV、TSV、XLSX、JSON、JSONL"
@@ -370,13 +397,13 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
         }}
       />
       <select
+        ref={projectPicker}
         className="dshfw-select"
         aria-label="科研项目"
         title={p?.name}
         value={p?.id ?? ''}
-        disabled={!!busy}
         onChange={(e) => {
-          if (canLeave()) void run('view', { id: e.target.value, version: '' }, '图形');
+          if (canLeave()) void run('switch', { id: e.target.value, version: '' }, '图形');
         }}
       >
         <option value="">选择项目</option>
@@ -418,15 +445,17 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
         <span className="dshfw-header-spacer" />
         {p && (
           <FigureLink<View>
+            key={p.id}
             sessionId={sessionId}
             running={running}
+            signal={requestSignal}
             target={{ ...ctx, points: ids, compare, projectDraft: pending ? plan : undefined }}
             label={label}
             disabled={
               !!busy || editing || rulesDirty || !!missing.length || trialReason !== undefined || reviewing
             }
             receive={(data) => {
-              if (data.project?.id === p.id) applyView(data, 'agent', '图形');
+              if (!requestSignal.aborted && data.project?.id === p.id) applyView(data, 'agent', '图形');
             }}
           />
         )}
@@ -508,6 +537,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
         </div>
       ) : (
         <div
+          key={p.id}
           className="fw-body"
           data-detail={!showInspector || trialReason !== undefined}
           data-comparing={compareOpen}

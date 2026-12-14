@@ -68,6 +68,7 @@ export function SelectionHint({ sessionId }: { sessionId: string }) {
 interface LinkProps<T> {
   sessionId: string;
   running: boolean;
+  signal: AbortSignal;
   target: Record<string, unknown>;
   label: string;
 
@@ -78,6 +79,7 @@ interface LinkProps<T> {
 export function FigureLink<T>({
   sessionId,
   running,
+  signal,
   target,
   label,
 
@@ -91,7 +93,7 @@ export function FigureLink<T>({
   const [override, setOverride] = React.useState<boolean>();
   const [visible, setVisible] = React.useState(false);
   const [status, setStatus] = React.useState<'waiting' | 'ready' | 'error'>('waiting');
-  const enabled = !disabled && (override ?? true);
+  const enabled = !disabled && !signal.aborted && (override ?? true);
   const continuation = React.useRef<
     { ref: string; cursor: number; project: unknown; version: unknown } | undefined
   >(undefined);
@@ -105,7 +107,7 @@ export function FigureLink<T>({
     return () => observer.disconnect();
   }, []);
   React.useEffect(() => {
-    if (!enabled || !visible) return;
+    if (!enabled || !visible || signal.aborted) return;
     const token = crypto.randomUUID();
     const body = { sessionId, token };
     const selection = { label, unlink: () => setOverride(false) };
@@ -116,8 +118,10 @@ export function FigureLink<T>({
     let lastRef = carried?.ref ?? '',
       cursor = carried?.cursor ?? 0,
       stopped = false;
-    const focus = (extra: object) =>
-      enqueue(sessionId, () => request('/research/focus', 'POST', { ...body, ...extra }));
+    const focus = (extra: { clear?: boolean; target?: unknown; follow?: string }) =>
+      enqueue(sessionId, async () => {
+        if (extra.clear || !stopped) await request('/research/focus', 'POST', { ...body, ...extra });
+      });
     setStatus('waiting');
     const fail = () => {
       if (!stopped) {
@@ -173,7 +177,8 @@ export function FigureLink<T>({
       }
     };
     trigger.current = read;
-    return () => {
+    const stop = () => {
+      if (stopped) return;
       stopped = true;
       trigger.current = undefined;
       clearInterval(timer);
@@ -181,7 +186,12 @@ export function FigureLink<T>({
       window.removeEventListener('pagehide', detach);
       detach();
     };
-  }, [enabled, visible, sessionId, identity, label]);
+    signal.addEventListener('abort', stop, { once: true });
+    return () => {
+      signal.removeEventListener('abort', stop);
+      stop();
+    };
+  }, [enabled, visible, sessionId, identity, label, signal]);
   React.useEffect(() => {
     if (!enabled || !visible) return;
     const read = () => trigger.current?.();

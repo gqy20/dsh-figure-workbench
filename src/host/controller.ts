@@ -7,6 +7,7 @@ import { AgentBridge } from './agent.js';
 import {
   log,
   loadResearch,
+  editToken,
   reuse,
   createResearch,
   view,
@@ -214,6 +215,8 @@ export class ResearchController {
     try {
       const p = await loadResearch(id),
         v = revision(p, version);
+      if (body.editToken !== undefined && editToken(p) !== body.editToken)
+        throw Error('项目已在其他窗口更新，请重新打开项目后再操作');
       if (action === 'reuse' && v && version) return reuse(p, v, body.files);
       if (action === 'run') {
         if (body.plan?.mode === 'full' && body.approveFull !== true)

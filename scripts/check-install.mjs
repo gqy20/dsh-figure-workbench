@@ -11,6 +11,10 @@ assert.ok(patch.includes('name: ' + JSON.stringify(manifest.name)));
 const host = await import(pathToFileURL(join(dir, manifest.exports['.'])));
 assert.equal(typeof host.apply, 'function');
 for (const name of [
+  'AGENTS.md',
+  'CHANGELOG.md',
+  'docs/DETAIL.md',
+  'docs/grouped-statistics.md',
   'examples/lesson9.csv',
   'examples/units.csv',
   'examples/units-next.csv',
@@ -26,6 +30,8 @@ for (const name of [
   'skills/scientific-plotting/SKILL.md',
 ])
   await access(join(dir, name));
+for (const doc of ['DESIGN.md', 'ROADMAP.md'])
+  await assert.rejects(access(join(dir, 'docs', doc)), { code: 'ENOENT' });
 let loaded;
 globalThis.window = {
   __ModuleLoader__: {

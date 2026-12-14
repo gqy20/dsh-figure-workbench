@@ -25,7 +25,11 @@
     "examples",
     "projects/*/project.json",
     "locale/*.json",
-    "docs",
+    "docs/DETAIL.md",
+    "docs/grouped-statistics.md",
+    "docs/images/*.png",
+    "AGENTS.md",
+    "CHANGELOG.md",
     "icon.svg",
     "README.md",
     "skills"
@@ -53,7 +57,10 @@
     "test": "node scripts/build.mjs && node --test tests/*.test.mjs",
     "test:python": "node --test tests/python-stats.test.mjs",
     "clean": "node scripts/clean.mjs",
-    "pack:check": "pnpm pack --pack-destination .pack"
+    "check": "pnpm run typecheck && pnpm test",
+    "bench:layout": "pnpm run build:client && node scripts/bench-layout.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
+    "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

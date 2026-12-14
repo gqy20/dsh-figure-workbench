@@ -12,7 +12,6 @@ import type {
   MarginalSpec,
   PrimaryComparison,
   SampleRow,
-  DiffLine,
   ProjectRequirements,
   EvidenceRecord,
 } from './types.js';
@@ -251,43 +250,7 @@ export function figureScriptText(figure: FigureSpec): string {
 }
 
 /** Line diff with a small LCS table; scripts stay far below any size limit. */
-export function diffLines(before: string, after: string): DiffLine[] {
-  const left = before.split('\n');
-  const right = after.split('\n');
-  const rows = left.length + 1;
-  const cols = right.length + 1;
-  const table: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
-  for (let i = left.length - 1; i >= 0; i -= 1) {
-    for (let j = right.length - 1; j >= 0; j -= 1) {
-      table[i][j] = left[i] === right[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
-    }
-  }
-  const result: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < left.length && j < right.length) {
-    if (left[i] === right[j]) {
-      result.push({ kind: 'same', text: left[i], left: i + 1, right: j + 1 });
-      i += 1;
-      j += 1;
-    } else if (table[i + 1][j] >= table[i][j + 1]) {
-      result.push({ kind: 'remove', text: left[i], left: i + 1, right: null });
-      i += 1;
-    } else {
-      result.push({ kind: 'add', text: right[j], left: null, right: j + 1 });
-      j += 1;
-    }
-  }
-  while (i < left.length) {
-    result.push({ kind: 'remove', text: left[i], left: i + 1, right: null });
-    i += 1;
-  }
-  while (j < right.length) {
-    result.push({ kind: 'add', text: right[j], left: null, right: j + 1 });
-    j += 1;
-  }
-  return result;
-}
+export { diffLines } from './diff.js';
 
 function niceStep(span: number, count: number): number {
   const raw = span / Math.max(1, count);
@@ -468,12 +431,16 @@ export function layoutFigure(input: LayoutInput): FigureLayout {
 
   const points: LayoutPoint[] = [];
   const labels: LayoutLabel[] = [];
-  const effectiveValues: number[] = [];
+  const byGroup = new Map<string, number[]>();
   for (const sample of input.samples) {
     const group = groupMap.get(sample.group);
     if (group === undefined) continue;
     const excluded = excludeSet.has(sample.sampleId);
-    if (!excluded) effectiveValues.push(sample.value);
+    if (marginal && !excluded) {
+      const values = byGroup.get(sample.group);
+      if (values) values.push(sample.value);
+      else byGroup.set(sample.group, [sample.value]);
+    }
     const slot = plot.width / groupCount;
     const jitter = (hash01(sample.sampleId) - 0.5) * slot * 0.5;
     const x = group.center + jitter;
@@ -505,7 +472,7 @@ export function layoutFigure(input: LayoutInput): FigureLayout {
   }
 
   let marginalBox: FigureLayout['marginal'] = null;
-  if (marginal !== null && effectiveValues.length > 0) {
+  if (marginal !== null && byGroup.size > 0) {
     // One histogram per group, stacked side by side, all sharing the same
     // numeric range and bin edges as the scatter's y axis. Group identity and
     // colour stay visible; counts are binned per group, not pooled.
@@ -513,15 +480,16 @@ export function layoutFigure(input: LayoutInput): FigureLayout {
     const binCount = marginal.bins;
     const binWidth = (domain.max - domain.min) / Math.max(1, binCount);
     const perGroup = groups.map((group) => {
-      const values = input.samples
-        .filter((sample) => sample.group === group.group && !excludeSet.has(sample.sampleId))
-        .map((sample) => sample.value);
+      const values = byGroup.get(group.group) ?? [];
       const bars: LayoutBin[] = [];
       for (let index = 0; index < binCount; index += 1) {
         const from = domain.min + binWidth * index;
         const to = from + binWidth;
         const last = index === binCount - 1;
-        const count = values.filter((value) => value >= from && (last ? value <= to : value < to)).length;
+        let count = 0;
+        for (const value of values) {
+          if (value >= from && (last ? value <= to : value < to)) count++;
+        }
         bars.push({
           x: 0,
           y: 0,
@@ -597,7 +565,7 @@ export function layoutFigure(input: LayoutInput): FigureLayout {
     labels,
     marginal: marginalBox,
     headline,
-    empty: effectiveValues.length === 0,
+    empty: !points.some((point) => !point.excluded),
   };
 }
 

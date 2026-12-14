@@ -180,3 +180,29 @@ test('evidence guard needs documented fields', () => {
     [],
   );
 });
+
+test('line comparison preserves both inputs, line numbers and shared ends for large edits', () => {
+  for (const size of [3, 12000]) {
+    const lines = (prefix) => ['start', ...Array.from({length: size}, (_, i) => prefix + i), 'end'];
+    const a = lines('a'), b = lines('b');
+    b.splice(2, 1, 'a1', 'extra');
+    const result = diffLines(a.join('\n'), b.join('\n'));
+    assert.equal(result[0].kind, 'same');
+    assert.equal(result.at(-1).kind, 'same');
+    if (size === 3) assert.ok(result.some(row => row.kind === 'same' && row.text === 'a1'));
+    for (const [side, input] of [['left', a], ['right', b]]) {
+      const rows = result.filter(row => row[side] !== null);
+      assert.deepEqual(rows.map(row => row.text), input);
+      assert.ok(rows.every((row, i) => row[side] === i + 1));
+    }
+  }
+});
+
+test('histogram counts only included samples, including the upper endpoint', () => {
+  const layout = layoutFigure({
+    samples: SAMPLES, exclude: ['S01', 'S06', 'S05'], groupOrder: ['A', 'B', 'C'],
+    groupColors: {}, figure: FIGURE, groupStats: STATS, primary: PRIMARY,
+    yDomain: {min: 9, max: 15},
+  });
+  assert.deepEqual(layout.marginal.groups.map(g => g.bars.reduce((n,b) => n+b.count, 0)), [1,2,0]);
+});

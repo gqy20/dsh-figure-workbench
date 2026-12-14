@@ -292,7 +292,6 @@ export function RulesPanel({ view, policy, dirty, disable, change, run }: Props)
               ))}
             </tbody>
           </table>
-          <p>可在左侧继续修订。试跑仅检查分析规则，不代替证据核验。</p>
           <div className="fw-actions">
             <button
               className="dshfw-btn dshfw-btn-primary"
@@ -336,7 +335,6 @@ export function RulesPanel({ view, policy, dirty, disable, change, run }: Props)
               {edit ? '取消编辑' : '手动编辑'}
             </button>
           </div>
-          <p>在左侧描述想增加或调整的检查，Agent 会提交草案并试跑。</p>
           {fields.map((k) => (
             <div key={k}>
               <h3>{names[k]}</h3>
@@ -365,10 +363,6 @@ export function RulesPanel({ view, policy, dirty, disable, change, run }: Props)
           )}
         </>
       )}
-      <h3>Host 固定检查</h3>
-      <p>
-        导入时记录原件指纹，分析时核对来源与图形。导出前核验规则快照、文件和人工复核。对话不能跳过这些检查。
-      </p>
       {outdated && (
         <>
           <h3>{v.id} 留版时的规则</h3>

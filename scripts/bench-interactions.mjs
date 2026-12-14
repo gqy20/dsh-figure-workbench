@@ -45,7 +45,7 @@ try {
     const [exportTime, { path }] = await timed(() => controller.dispatch('export', { id: project.id }));
     exportMs.push(exportTime);
     const start = performance.now();
-    execFileSync('uv', ['run', '--locked', 'research.py'], {
+    execFileSync(process.execPath, ['replay.mjs'], {
       cwd: path, env: { ...process.env, PYTHONUTF8: '1' }, stdio: 'ignore',
     });
     replayMs.push(performance.now() - start);
@@ -54,7 +54,7 @@ try {
   record('导入示例', 'Host · uv · first 为冷启动', importMs);
   record('运行并留版', 'Host · uv · first 为冷启动', runMs);
   record('导出归档', 'Host', exportMs);
-  record('从归档复算', 'uv run · 固定解释器', replayMs);
+  record('从归档复算', 'node replay.mjs · 运行器缓存', replayMs);
 
   const groupOrder = Array.from({ length: 8 }, (_, i) => 'G' + i);
   for (const size of [1000, 10000]) {

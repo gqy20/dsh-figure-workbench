@@ -20,6 +20,8 @@ pnpm run release:notes
 
 运行 `pnpm run bench:interactions [次数]` 用第九课示例测量导入、留版、导出复算和 1 千／1 万点的几何耗时。Host 各步包含 uv 与 Python，`first` 列为冷启动，中位数和 p95 取其后的重复操作。几何部分不含 DOM 渲染。
 
+运行 `pnpm run bench:browser [宽x高,...] [截图目录]` 在无头 Chrome 或 Edge 中渲染真实客户端，测量导入到可点选、点选高亮、表格翻页和加入第四版的耗时。页面通过本机 Host 取数，耗时包含两帧绘制等待。找不到浏览器时设置 `DSHFW_BROWSER`。
+
 ## 本地试装
 
 构建后在 DSH「插件 → 添加插件」中选择包含 `package.json` 的插件目录，或填入 `.pack/` 中安装包的绝对路径。首次试装使用独立的桌面配置，避免覆盖日常数据。

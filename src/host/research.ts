@@ -102,6 +102,8 @@ async function prepareProject(dir: string, p: Research, plan: Plan) {
 async function execute(dir: string, p: Research, plan?: Plan, signal?: AbortSignal) {
   if (plan?.mode === 'full') await prepareProject(dir, p, plan);
   for (const name of runner) await copyFile(join(PACKAGE_ROOT, 'python', name), join(dir, name));
+  if (plan && plan.mode !== 'full' && !plan.welch)
+    await copyFile(join(PACKAGE_ROOT, 'scripts', 'replay.mjs'), join(dir, 'replay.mjs'));
   for (const [i] of p.files.entries())
     await copyFile(join(directory(p.id), 'input-' + i), join(dir, 'input-' + i));
   await writeFile(join(dir, 'request.json'), serialize({ files: p.files, plan, ...p.policy }));

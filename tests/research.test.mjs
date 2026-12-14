@@ -71,6 +71,11 @@ test('lesson data, review, version-bound policy and raw bytes', async () => {
     env: { ...process.env, PYTHONUTF8: '1', UV_PYTHON: '0.0.1' },
   });
   assert.equal(await readFile(join(path, 'result.json'), 'utf8'), before, '归档解释器优先于环境变量');
+  const replayEnv = { ...process.env, PYTHONUTF8: '1', DSHFW_RUNNER_CACHE: join(home, 'runner') };
+  execFileSync(process.execPath, ['replay.mjs'], { cwd: path, env: replayEnv, encoding: 'utf8' });
+  assert.equal(await readFile(join(path, 'result.json'), 'utf8'), before, '统一复算入口不改动归档');
+  execFileSync(process.execPath, ['replay.mjs'], { cwd: path, env: replayEnv, encoding: 'utf8' });
+  assert.equal((await readdir(join(home, 'runner', 'dsh-figure-workbench', 'runner'))).length, 1);
   await local.dispatch('rules', { id, policy: { ...p.policy, check: '"不允许缺失" if dropped else True' } });
   await assert.rejects(local.dispatch('export', { id }), /规则已经更新/);
   const next = await local.dispatch('run', { id, plan });
@@ -651,7 +656,11 @@ test('staged clean, Welch, verified annotation, source-bound trial, reuse and ra
   assert.equal((await local.dispatch('view', { id })).project.versions.length, 3);
   await local.dispatch('review', { id, version: 'v3', reason: 'B4 缺测' });
   const { path } = await local.dispatch('export', { id, version: 'v3' });
-  const replay = execFileSync(process.execPath, ['replay.mjs'], { cwd: path, encoding: 'utf8' });
+  const replay = execFileSync(process.execPath, ['replay.mjs'], {
+    cwd: path,
+    encoding: 'utf8',
+    env: { ...process.env, DSHFW_RUNNER_CACHE: join(home, 'runner') },
+  });
   assert.match(replay, /SVG 一致/);
   const trial = await local.dispatch('trial', { id, version: 'v3', points: ['p1'], reason: '敏感性分析' });
   assert.deepEqual(trial.version.requiredEvidence, ['A1']);

@@ -17,6 +17,7 @@ export const artifacts = (plan: Plan, python?: string) => [
   ...(plan.welch ? statsFiles : []),
   ...runner,
   ...(python && plan.mode !== 'full' ? ['.python-version'] : []),
+  ...(python && plan.mode !== 'full' && !plan.welch ? ['replay.mjs'] : []),
   ...(plan.mode === 'full'
     ? [...projectRunner, 'analysis.py', 'pyproject.toml', 'uv.lock', '.python-version', 'environment.json']
     : []),
@@ -43,11 +44,7 @@ export async function writeExport(p: Research, v: Revision) {
       await mkdir(dirname(join(temp, name)), { recursive: true });
       await writeFile(join(temp, name), bytes);
     }
-    const command = v.plan.welch
-      ? 'node replay.mjs'
-      : python
-        ? `uv run --locked --python ${python} research.py`
-        : 'uv run --locked research.py';
+    const command = v.plan.mode === 'full' ? 'uv run --locked research.py' : 'node replay.mjs';
     const reviewHash = v.dropped ? hash(await readFile(join(temp, 'review.json'))) : undefined;
     await writeFile(
       join(temp, 'manifest.json'),
@@ -60,7 +57,11 @@ export async function writeExport(p: Research, v: Revision) {
         : python
           ? `.python-version 记录留版时实际使用的 Python ${python}，复算使用同一解释器。缺少时先运行 uv python install ${python}。\n`
           : '') +
-        (v.plan.welch ? 'replay.mjs 在临时目录从原件重做清洗、统计与绘图，逐步核对归档指纹和回执。\n' : '') +
+        (python || v.plan.welch
+          ? 'replay.mjs 在临时目录从原件重算并核对归档指纹' +
+            (v.plan.welch ? '和统计回执' : '') +
+            '。运行器按脚本指纹缓存在用户目录，首次运行需要准备环境。\n'
+          : '') +
         '在本目录执行 ' +
         command +
         ' 可重算。input-N 是原始文件，名称与指纹见 manifest.json。request.json 包含处理代码与规则。result.json 保存逐条映射与排除原因。请勿公开包含敏感数据的原始文件。',

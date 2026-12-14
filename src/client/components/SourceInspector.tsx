@@ -261,7 +261,6 @@ export function SourceInspector({
               : []),
           ]}
         />
-        <p>试算保留原版，正式导出前仍需复核。</p>
       </div>
     );
   }

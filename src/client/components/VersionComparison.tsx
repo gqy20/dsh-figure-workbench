@@ -58,7 +58,7 @@ function RecordChanges({
   return (
     <div className="fw-deltas">
       <h3>纳入差异</h3>
-      <table className="fw-data-table">
+      <table className="fw-data-table" title="点击数量，定位对应图形对象。">
         <thead>
           <tr>
             <th>对照版</th>
@@ -79,7 +79,6 @@ function RecordChanges({
           })}
         </tbody>
       </table>
-      <small>点击数量，定位对应图形对象。</small>
     </div>
   );
 }
@@ -103,7 +102,10 @@ function Overview({ views }: { views: View[] }) {
   }
   return (
     <>
-      <table className="fw-data-table fw-comparison-values">
+      <table
+        className="fw-data-table fw-comparison-values"
+        title="汇总值最多显示 7 位有效数字，悬停查看原值。破折号表示该版没有此指标。"
+      >
         <thead>
           <tr>
             <th>指标</th>
@@ -141,9 +143,6 @@ function Overview({ views }: { views: View[] }) {
           ))}
         </tbody>
       </table>
-      {metrics.length > 0 && (
-        <small>汇总值最多显示 7 位有效数字，悬停查看原值。破折号表示该版没有此指标。</small>
-      )}
       {steps.size > 0 && (
         <>
           <h3>试算排除</h3>

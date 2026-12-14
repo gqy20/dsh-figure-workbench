@@ -22,32 +22,50 @@ const run = (cmd, args) =>
     maxBuffer: 16000000,
     env: { ...process.env, PYTHONUTF8: '1', MPLBACKEND: 'Agg' },
   });
+const pythonArgs = v.python ? ['--python', v.python] : [];
 try {
+  if (v.python) {
+    try {
+      run('uv', ['python', 'find', v.python]);
+    } catch {
+      throw Error(`缺少归档要求的 Python ${v.python}，请先运行 uv python install ${v.python}`);
+    }
+  }
   for (const file of Object.keys(v.hashes)) archived(file);
   for (const file of [
     'request.json',
     'research.py',
     'research.py.lock',
+    '.python-version',
     'figure_stats.py',
     'welch-request.json',
     'renderer.mjs',
     'render.mjs',
     ...files.map((_, i) => 'input-' + i),
   ]) {
+    if (file === '.python-version' && !v.hashes[file]) continue;
     writeFileSync(join(dir, file), archived(file));
   }
   const verify = (file) =>
     assert.equal(hash(readFileSync(join(dir, file))), v.hashes[file], file + ' 重算不一致');
-  run('uv', ['run', '--locked', 'research.py']);
+  run('uv', ['run', '--locked', ...pythonArgs, 'research.py']);
   for (const f of ['table.json', 'clean.csv', 'analysis.json', 'welch.csv']) verify(f);
   const report = JSON.parse(
-    run('uv', ['run', '--no-project', 'python', 'figure_stats.py', '--request', 'welch-request.json']),
+    run('uv', [
+      'run',
+      '--no-project',
+      ...pythonArgs,
+      'python',
+      'figure_stats.py',
+      '--request',
+      'welch-request.json',
+    ]),
   );
   const { generatedAt, runtime, ...stats } = report;
   const { generatedAt: _, runtime: __, ...expected } = JSON.parse(archived('statistics.json'));
   assert.deepEqual(stats, expected, '统计结果与留版不一致');
   writeFileSync(join(dir, 'statistics.json'), JSON.stringify(report));
-  const verdict = JSON.parse(run('uv', ['run', '--locked', 'research.py', 'check']));
+  const verdict = JSON.parse(run('uv', ['run', '--locked', ...pythonArgs, 'research.py', 'check']));
   assert.equal(verdict, true, '当前规则未通过');
   assert.equal(verdict, v.verdict, '复算规则结果不同');
   const receipt = JSON.parse(archived('receipt.json'));

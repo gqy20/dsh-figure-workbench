@@ -57,11 +57,20 @@ test('lesson data, review, version-bound policy and raw bytes', async () => {
   await local.dispatch('review', { id, reason: 'S07 缺测，S19 设备返回 ERR，详见第 8 和 20 行' });
   const { path } = await local.dispatch('export', { id });
   const before = await readFile(join(path, 'result.json'), 'utf8');
+  const python = JSON.parse(before).runtime.python;
+  assert.match(python, /^\d+\.\d+\.\d+$/);
+  assert.equal(await readFile(join(path, '.python-version'), 'utf8'), python);
+  assert.equal(JSON.parse(await readFile(join(path, 'manifest.json'), 'utf8')).python, python);
   execFileSync('uv', ['run', '--locked', 'research.py'], {
     cwd: path,
     env: { ...process.env, PYTHONUTF8: '1' },
   });
   assert.equal(await readFile(join(path, 'result.json'), 'utf8'), before);
+  execFileSync('uv', ['run', '--locked', '--python', python, 'research.py'], {
+    cwd: path,
+    env: { ...process.env, PYTHONUTF8: '1', UV_PYTHON: '0.0.1' },
+  });
+  assert.equal(await readFile(join(path, 'result.json'), 'utf8'), before, '归档解释器优先于环境变量');
   await local.dispatch('rules', { id, policy: { ...p.policy, check: '"不允许缺失" if dropped else True' } });
   await assert.rejects(local.dispatch('export', { id }), /规则已经更新/);
   const next = await local.dispatch('run', { id, plan });

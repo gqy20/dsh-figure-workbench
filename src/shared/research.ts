@@ -117,6 +117,7 @@ export interface Revision {
   policy: Policy;
   time: string;
   hashes: Record<string, string>;
+  python?: string;
   count: number;
   dropped: number;
   verdict: true | string;

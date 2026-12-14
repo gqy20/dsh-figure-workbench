@@ -83,7 +83,7 @@ True if not statistics or statistics["groups"]["A"]["n"] >= 3 else "A 组样本�
 | 留版时的运行环境 | 在导出目录执行 |
 | --- | --- |
 | Welch 检验 | 运行 `node replay.mjs`，在新临时目录从输入原件重算清洗、映射、检验和规则，再用归档布局重绘并核对 SVG 指纹。 |
-| uv 轻量模式 | 运行 `uv run --locked research.py`，按 `research.py.lock` 准备绘图环境。 |
+| uv 轻量模式 | 运行 `manifest.json` 中的 `uv run --locked --python <版本> research.py`，按 `research.py.lock` 准备绘图环境。`.python-version` 记录留版时实际使用的解释器，缺少时先运行 `uv python install <版本>`。 |
 | 完整科研模式 | 在 Windows 上运行 `uv run --locked research.py`。项目脚本、`pyproject.toml`、`uv.lock`、`.python-version` 和 `environment.json` 一同归档。 |
 
 ## 运行记录在哪里

@@ -6,7 +6,7 @@ import { statsFiles } from './welch.js';
 
 export const runner = ['research.py', 'research.py.lock'];
 export const projectRunner = ['project_env.py', 'worker.py', 'isolation.py'];
-export const artifacts = (plan: Plan) => [
+export const artifacts = (plan: Plan, python?: string) => [
   'request.json',
   'result.json',
   'table.json',
@@ -16,6 +16,7 @@ export const artifacts = (plan: Plan) => [
   'clean.csv',
   ...(plan.welch ? statsFiles : []),
   ...runner,
+  ...(python && plan.mode !== 'full' ? ['.python-version'] : []),
   ...(plan.mode === 'full'
     ? [...projectRunner, 'analysis.py', 'pyproject.toml', 'uv.lock', '.python-version', 'environment.json']
     : []),
@@ -27,8 +28,9 @@ export async function writeExport(p: Research, v: Revision) {
     dest = join(root, 'export-' + v.id + '-' + uid().slice(0, 8));
   try {
     await mkdir(temp);
+    const python = v.plan.mode === 'full' ? undefined : v.python;
     const names = [
-      ...artifacts(v.plan),
+      ...artifacts(v.plan, python),
       ...p.files.map((_, i) => 'input-' + i),
       ...(v.dropped ? ['review.json'] : []),
     ];
@@ -41,17 +43,23 @@ export async function writeExport(p: Research, v: Revision) {
       await mkdir(dirname(join(temp, name)), { recursive: true });
       await writeFile(join(temp, name), bytes);
     }
-    const command = v.plan.welch ? 'node replay.mjs' : 'uv run --locked research.py';
+    const command = v.plan.welch
+      ? 'node replay.mjs'
+      : python
+        ? `uv run --locked --python ${python} research.py`
+        : 'uv run --locked research.py';
     const reviewHash = v.dropped ? hash(await readFile(join(temp, 'review.json'))) : undefined;
     await writeFile(
       join(temp, 'manifest.json'),
-      serialize({ version: v, files: p.files, command, reviewHash }),
+      serialize({ version: v, files: p.files, command, reviewHash, python }),
     );
     await writeFile(
       join(temp, 'README.txt'),
       (v.plan.mode === 'full'
         ? '完整科研模式需要 Windows AppContainer。analysis.py 为本次执行代码，uv.lock、.python-version 和 environment.json 记录依赖和解释器。请先核对代码和归档指纹。\n'
-        : '') +
+        : python
+          ? `.python-version 记录留版时实际使用的 Python ${python}，复算使用同一解释器。缺少时先运行 uv python install ${python}。\n`
+          : '') +
         (v.plan.welch ? 'replay.mjs 在临时目录从原件重做清洗、统计与绘图，逐步核对归档指纹和回执。\n' : '') +
         '在本目录执行 ' +
         command +

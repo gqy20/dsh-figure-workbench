@@ -15,6 +15,7 @@ type Props = {
   select: (ids: string[], add: boolean, source?: number) => void;
   setMissing: (rows: number[]) => void;
   close: () => void;
+  back?: { version: string; open: () => void };
 };
 
 function RecordChanges({
@@ -196,6 +197,7 @@ export function VersionComparison({
   select,
   setMissing,
   close,
+  back,
 }: Props) {
   const [section, setSection] = React.useState('图形对比');
   const [zoom, setZoom] = React.useState('');
@@ -252,6 +254,11 @@ export function VersionComparison({
           ))}
         </div>
         <div className="fw-actions">
+          {back && (
+            <button className="fw-link" disabled={busy} onClick={back.open}>
+              回到 {back.version}
+            </button>
+          )}
           {available.length > 0 && views.length < 4 && (
             <select
               className="fw-add-version"

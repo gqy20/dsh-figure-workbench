@@ -18,6 +18,8 @@ pnpm run release:notes
 
 运行 `pnpm run bench:layout` 测量合成数据的分组散点和边际直方图布局。构建后也可执行 `node scripts/bench-layout.mjs <旧版 figure.mjs 路径>`，先核对完整布局一致，再交替测量两版。结果不含 Python、网络、DOM 绘制与交互耗时。
 
+运行 `pnpm run bench:interactions [次数]` 用第九课示例测量导入、留版、导出复算和 1 千／1 万点的几何耗时。Host 各步包含 uv 与 Python，`first` 列为冷启动，中位数和 p95 取其后的重复操作。几何部分不含 DOM 渲染。
+
 ## 本地试装
 
 构建后在 DSH「插件 → 添加插件」中选择包含 `package.json` 的插件目录，或填入 `.pack/` 中安装包的绝对路径。首次试装使用独立的桌面配置，避免覆盖日常数据。
@@ -28,10 +30,11 @@ pnpm run release:notes
 
 ## 手动验收
 
-客户端切换回归可用 `pnpm run build:client` 后运行 `node --test tests/client-switching.test.mjs`。它模拟迟到的响应；下面的步骤用于独立 DSH 配置中的实机验收。
+客户端状态回归可用 `pnpm run build:client` 后运行 `node --test tests/client-switching.test.mjs tests/client-comparison.test.mjs`。它模拟迟到的响应和版本对比；下面的步骤用于独立 DSH 配置中的实机验收。
 
 - 按 [README 入门步骤](README.md#画出第一张图) 用 uv 运行示例，核对 S03 的位置、未纳入记录、版本对比和导出复算。
 - 在旧项目加载对比时切换到另一项目，再切换会话。核对图、来源选择、过程提示和对话关联均对应当前画布。切换失败时确认原项目的选择仍在，焦点回到项目选择器。
+- 选中 S03 后打开另一版本，核对该点按原始记录保留。试算 S03 后点「回到原版」，确认 v1 恢复、试算版留在历史中。切到分析记录再回到「版本」，对比应恢复。
 - 在 1440 × 900 和 1152 × 720 窗口中，检查点选前后工具位置、左右导航高度和图形边界。多选后定位原表，翻页后再次定位。切换转换结果和未纳入记录，检查复核入口、试算对比和跨版本联动。连续试算后依次对比二、三、四版，核对记录差异、放大还原、移出及重新添加版本。
 - 在 Windows 完整科研模式下，检查 Agent 只提交脚本和依赖草案，继续对话修订后仍须确认才执行。核对版本保存的依赖锁和运行环境。
 - 在同一项目中从普通散点图继续做 Welch 检验，核对点选、标注拖动、版本和原生会话引用。用 [lesson9 和 demo-b](docs/grouped-statistics.md) 分别验证缺少证据时退回、有记录时可以复核导出。检查归档的统计脚本、输入和重绘结果。

@@ -63,6 +63,8 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
   const [sidebar, setSidebar] = React.useState<'source' | 'properties'>('source');
   const inspector = React.useRef<HTMLDivElement>(null);
   const projectPicker = React.useRef<HTMLSelectElement>(null);
+  const versionTab = React.useRef<HTMLButtonElement>(null);
+  const trialTrigger = React.useRef<HTMLButtonElement>(null);
   const input = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
   const p = view.project,
@@ -207,11 +209,12 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
       if (projectChanged || action !== 'agent' || data.version?.id !== v?.id) {
         // Match by source records, never by the ordinal p1/p2 of a different version.
         const retained =
-          !projectChanged && action === 'agent' && marked.size
+          !projectChanged && ['agent', 'view'].includes(action) && marked.size
             ? data.output?.points.filter((point) => point.records.every((row) => marked.has(row))) ?? []
             : [];
         const covered = new Set(retained.flatMap((point) => point.records));
-        select(covered.size === marked.size ? retained.map((point) => point.id) : []);
+        select(retained.map((point) => point.id));
+        setMissing([...marked].filter((row) => !covered.has(row)).sort((a, b) => a - b));
         setDataTab(data.version?.plan.kind === 'table' ? '清洗结果' : '原始记录');
         setBrush(false);
         setOthers(projectChanged ? [] : data.trialBase ? [data.trialBase] : action === 'trial' ? [view] : []);
@@ -496,10 +499,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
           view={view}
           busy={busy}
           running={running}
-          open={(t) => {
-            setOthers([]);
-            setTab(t);
-          }}
+          open={setTab}
         />
       )}
       {!p && busy && (
@@ -550,6 +550,11 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
                     current={view}
                     others={others}
                     add={addComparison}
+                    back={
+                      v.parent && others.some((d) => d.version?.id === v.parent)
+                        ? { version: v.parent, open: () => run('view', { version: v.parent }, '图形') }
+                        : undefined
+                    }
                     busy={!!busy}
                     remove={(version) => {
                       setOthers((old) => old.filter((d) => d.version?.id !== version));
@@ -562,6 +567,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
                     close={() => {
                       setOthers([]);
                       setMissing([]);
+                      versionTab.current?.focus();
                     }}
                   />
                 </section>
@@ -588,6 +594,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
                         !rulesDirty &&
                         trialReason === undefined && (
                           <button
+                            ref={trialTrigger}
                             className="fw-link"
                             disabled={!!busy}
                             onClick={() => {
@@ -751,6 +758,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
                 )
                 .map((t) => (
                   <button
+                    ref={t === '版本' ? versionTab : undefined}
                     key={t}
                     aria-pressed={!showInspector && tab === t}
                     onClick={() => {
@@ -800,7 +808,10 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
                         <div className="fw-actions">
                           <button
                             className="dshfw-btn dshfw-btn-quiet"
-                            onClick={() => setTrialReason(undefined)}
+                            onClick={() => {
+                              setTrialReason(undefined);
+                              trialTrigger.current?.focus();
+                            }}
                           >
                             取消
                           </button>

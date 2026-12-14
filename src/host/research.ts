@@ -474,8 +474,10 @@ export async function analyze(
       );
     }
     signal?.throwIfAborted();
+    const python = plan.mode === 'full' ? undefined : out.runtime?.python;
+    if (python) await writeFile(join(temp, '.python-version'), python);
     const hashes: Record<string, string> = {};
-    for (const name of artifacts(plan))
+    for (const name of artifacts(plan, python))
       if (name !== 'validation.json') hashes[name] = hash(await readFile(join(temp, name)));
     const validation = await acceptance(temp, plan, out, stages, hashes, base, recipe);
     const proof = serialize(validation);
@@ -493,6 +495,7 @@ export async function analyze(
       plan,
       policy: p.policy,
       hashes,
+      python,
       count: out.points.length,
       dropped: out.dropped.length,
       verdict: out.verdict,
@@ -566,7 +569,7 @@ async function verified(p: Research, v: Revision, requireVerdict = true, audit =
         throw Error('原件指纹不匹配 · ' + file.name);
   }
   if (audit) await log(p.id, 'check.input', p.files.length + ' 份原件与留版指纹一致', v.id);
-  for (const name of artifacts(v.plan))
+  for (const name of artifacts(v.plan, v.python))
     if (hash(await readFile(join(dir, v.id, name))) !== v.hashes[name]) throw Error('归档校验失败 · ' + name);
   const request = await json<any>(join(path, 'request.json'));
   if (serialize(request) !== serialize({ files: p.files, plan: v.plan, ...v.policy }))

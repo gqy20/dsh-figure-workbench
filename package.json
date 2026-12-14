@@ -59,6 +59,7 @@
     "clean": "node scripts/clean.mjs",
     "check": "pnpm run typecheck && pnpm test",
     "bench:layout": "pnpm run build:client && node scripts/bench-layout.mjs",
+    "bench:interactions": "node scripts/build.mjs && node scripts/bench-interactions.mjs",
     "release:notes": "node scripts/release-notes.mjs",
     "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
   },

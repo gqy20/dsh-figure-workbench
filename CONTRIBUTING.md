@@ -30,6 +30,21 @@ pnpm run release:notes
 
 比较两个解包或安装后的插件目录时，运行 `node scripts/check-upgrade.mjs <旧版包目录> <候选包目录>`。脚本用旧版建立脱敏项目，再由候选版读取历史规则和复核，执行导出复算与换数据复用。
 
+## 真机桌面检查
+
+真机脚本需要已安装 DSH Desktop，默认使用 `%LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe` 和同目录的 `dsh.cmd`；也可设置 `DSHFW_DSH_EXE`、`DSHFW_DSH_CLI`。脚本只使用仓库内的 `tmp/desktop-check`、`tmp/desktop-upgrade` 隔离配置，不读写 `%USERPROFILE%\.dsh`。
+
+```sh
+pnpm run test:desktop
+pnpm run test:desktop:upgrade -- --previous <0.5.0.tgz>
+```
+
+`test:desktop` 复用 `tmp/desktop-check` 的桌面配置，安装当前构建后打开真实右侧栏，回归示例导入、快速绘图、S03 来源与原始记录、记录分页、规则面板、Welch、样本标注、复核、导出和导出复算，并保存 1440 × 900 与 1152 × 720 截图到 `tmp/desktop-check/screenshots`。首次运行会初始化配置；欢迎/登录窗口在 `BrowserWindow.show()` 处被拦截保持隐藏，再调用窗口自己的 `skip()` 进入工作区并关闭，脚本断言没有可见欢迎窗口。关闭时先 `app.close()`，超时才对测试进程树执行 `taskkill /T`，并只清理命令行包含隔离 `--user-data-dir` 的 DSH 进程。
+
+`test:desktop:upgrade` 使用独立的 `tmp/desktop-upgrade`，先安装旧版包，通过真实 Host 建立带项目规则、版本和复核记录的项目，再安装候选包，核对规则、复核、版本、Host 历史、导出和复算。旧版包默认查找 `.pack/gqy20-dsh-figure-workbench-0.5.0.tgz` 或 `tmp/release-v050/registry-v050.tgz`，也可用 `--previous` 指定。该脚本每次重建自己的隔离目录。
+
+真机检查依赖桌面会话，不放入 CI。自动检查不能替代人工验收；拖放、键盘选文件和不同 DSH 版本仍按[手动验收](#手动验收)核对。欢迎窗口的隐藏与 `dshWelcome.skip()` 绑定 DSH 0.3.0-rc.1 的实现，升级宿主后应重新确认。
+
 ## 手动验收
 
 客户端状态回归可用 `pnpm run build:client` 后运行 `node --test tests/client-switching.test.mjs tests/client-comparison.test.mjs`。它模拟迟到的响应和版本对比；下面的步骤用于独立 DSH 配置中的实机验收。

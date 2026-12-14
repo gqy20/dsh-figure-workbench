@@ -56,6 +56,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/build.mjs && node --test tests/*.test.mjs",
     "test:python": "node --test tests/python-stats.test.mjs",
+    "test:desktop": "node scripts/desktop-check.mjs",
+    "test:desktop:upgrade": "node scripts/desktop-upgrade.mjs",
     "clean": "node scripts/clean.mjs",
     "check": "pnpm run typecheck && pnpm test",
     "bench:layout": "pnpm run build:client && node scripts/bench-layout.mjs",
@@ -68,6 +70,7 @@
     "@types/node": "^24.10.1",
     "@types/react": "^19.1.9",
     "esbuild": "0.25.12",
+    "playwright-core": "1.65.2",
     "react": "^19.1.1",
     "react-dom": "19.3.1",
     "typescript": "^5.9.2"

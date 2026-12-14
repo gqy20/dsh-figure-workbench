@@ -38,13 +38,12 @@ export const RESEARCH_STYLES = `
 .fw-lab :is(.fw-content,fieldset)>h3:first-child{margin-top:0}
 .fw-lab p,.fw-lab small{color:var(--dshfw-muted);line-height:1.65;overflow-wrap:anywhere}
 .fw-lab small{font-size:12px}
-.fw-welcome{margin:auto;padding:20px;width:min(90%,680px);text-align:center}
-.fw-welcome>div{padding:32px 16px}
-.fw-welcome>div>svg{color:var(--dshfw-accent)}
-.fw-welcome small{display:block;margin:14px 0 18px}
-.fw-welcome p{margin:8px auto 18px;font-size:14px;text-wrap:balance}
-.fw-welcome h2{font-size:21px;margin:12px 0}
-.fw-welcome .dshfw-btn-primary{height:36px;padding-inline:18px;margin:12px 0 0}
+.fw-welcome{margin:auto;display:grid;justify-items:center;gap:12px;width:min(80%,264px);padding:12px 0}
+.fw-dropzone{display:grid;place-items:center;width:100%;height:clamp(76px,16vh,136px);border:1.5px dashed #adc4ee;border-radius:var(--dshfw-radius-panel);background:#f8faff;color:var(--dshfw-accent);cursor:pointer}
+.fw-dropzone:hover:enabled,.fw-dropzone[data-dragging=true]{background:#edf4ff;border-color:var(--dshfw-accent)}
+.fw-dropzone[data-dragging=true]{border-style:solid}
+.fw-dropzone:focus-visible{outline:2px solid var(--dshfw-accent);outline-offset:3px}
+.fw-dropzone:disabled{opacity:.5;cursor:wait}
 .fw-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(370px,40%,540px);min-height:0;flex:1}
 .fw-body main,.fw-body aside{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
 .fw-body nav,.fw-row,.fw-status{display:flex;align-items:center;gap:12px}

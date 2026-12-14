@@ -5,6 +5,7 @@ import { WelchAction, EvidenceFields } from '../components/Statistics';
 import { FigureLink, type SessionProps } from '../FigureLink';
 import * as React from 'react';
 import { ControlIcon } from '../components/ControlIcon';
+import { useResearchActivity } from '../useResearchActivity';
 import { request } from '../api';
 import { STYLES } from '../styles';
 import { RESEARCH_STYLES } from '../researchStyles';
@@ -15,7 +16,6 @@ import type { Caption } from '../../shared/research';
 import { AnalysisRecord, SavedEnvironment } from '../components/AnalysisRecord';
 import { DataRecords, SourceInspector, SourceName, UnmatchedRecords } from '../components/SourceInspector';
 import { ActivityBar, ProcessLog, RulesPanel } from '../components/Governance';
-import { PanelIcon } from '../components/PanelIcon';
 import { initialPlan, defaultPolicy, type View, type Plan } from '../../shared/research';
 
 const tabs = ['图形', '数据', '统计回执', '版本', '分析记录', '过程', '规则'] as const;
@@ -84,38 +84,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
   const sampleId =
     chosen?.records.length === 1 ? out?.rows[chosen.records[0] - 1]?.raw[sampleField] : undefined;
   const draftId = (p?.id ?? '') + '/' + (v?.id ?? '') + '/';
-  const [running, setRunning] = React.useState(false);
-  React.useEffect(() => watchRunning(setRunning), [watchRunning]);
-  React.useEffect(() => {
-    if (!p?.id) return;
-    let closed = false,
-      fetching = false,
-      tick: number | undefined;
-    const sync = async () => {
-      if (closed || fetching) return;
-      fetching = true;
-      try {
-        const data = await request<{ tick: number; log?: View['log'] }>('/research/activity', 'POST', {
-          id: p.id,
-          tick,
-        });
-        if (!closed && data.log) {
-          tick = data.tick;
-          setView((old) => (old.project?.id === p.id ? { ...old, log: data.log! } : old));
-        }
-      } catch (e) {
-        if (!closed) setError('读取执行记录失败 · ' + String(e));
-      } finally {
-        fetching = false;
-      }
-    };
-    void sync();
-    const timer = running || busy ? setInterval(sync, 380) : undefined;
-    return () => {
-      closed = true;
-      clearInterval(timer);
-    };
-  }, [p?.id, running, busy]);
+  const running = useResearchActivity(p?.id, watchRunning, !!busy, setView, setError);
   const draftKey = draftId + ids.join(',');
   const select = (next: string[], add = false, source?: number) => {
     const merged = new Set(add ? ids : []);
@@ -308,17 +277,17 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
       setDirty(true);
     }
   }
-  const compactImport = !!p;
+  const [dragging, setDragging] = React.useState(false);
   const importButton = (
     <button
-      title="导入数据"
+      title="点击或拖入文件 · CSV、TSV、XLSX、JSON、JSONL"
       aria-label="导入数据"
-      className={compactImport ? 'fw-action' : 'dshfw-btn dshfw-btn-primary'}
+      className={p ? 'fw-action' : 'fw-dropzone'}
+      data-dragging={dragging}
       disabled={!!busy}
       onClick={() => input.current?.click()}
     >
-      <ControlIcon name="upload" />
-      {!compactImport && '导入数据'}
+      <ControlIcon name="upload" size={p ? 16 : 30} />
     </button>
   );
   const full = plan?.mode === 'full';
@@ -418,7 +387,7 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
           </option>
         ))}
       </select>
-      {compactImport && importButton}
+      {p && importButton}
     </>
   );
   return (
@@ -430,9 +399,16 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
           else select([]);
         }
       }}
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!p && !busy && e.dataTransfer.types.includes('Files')) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false);
+      }}
       onDrop={(e) => {
         e.preventDefault();
+        setDragging(false);
         void upload(e.dataTransfer.files);
       }}
     >
@@ -521,20 +497,14 @@ export function ResearchPanel({ sessionId, watchRunning, t }: SessionProps & { t
       )}
       {!p ? (
         <div className="fw-welcome">
-          <div>
-            <PanelIcon size={38} />
-            <h2>从原始数据开始</h2>
-            <p>导入表格后直接在当前会话描述绘图要求。点选图上的数据即可追问。</p>
-            {importButton}
-            <small>支持 CSV、TSV、XLSX 多工作表、JSON 和 JSONL。</small>
-            <button
-              disabled={!!busy}
-              className="dshfw-btn dshfw-btn-quiet"
-              onClick={() => run('import', { example: true }, '数据')}
-            >
-              试用第九课数据 <ControlIcon name="forward" />
-            </button>
-          </div>
+          {importButton}
+          <button
+            disabled={!!busy}
+            className="dshfw-btn dshfw-btn-quiet"
+            onClick={() => run('import', { example: true }, '数据')}
+          >
+            示例数据 <ControlIcon name="forward" />
+          </button>
         </div>
       ) : (
         <div

@@ -14,9 +14,13 @@
 
 同一行的操作共享控件高度和中心线，图标按钮清除浏览器默认内边距。纯图标使用居中的 SVG，点形复用图表标记。紧凑控件尺寸沿用原有的发送键和翻页键，由 `--dshfw-control-size` 统一管理。
 
+## 操作与反馈
+
+导入按钮使用上传图标，保留可访问名称和悬停提示。首页整块虚线框支持点击和拖放，文件格式放在悬停提示中，已有项目时只在顶栏保留入口。图标和颜色可表示临时状态，审批、排除依据、复算失败和正式导出必须显示明确文字。图形配色只表示样本分组。
+
 ## 样式来源
 
-共享字体和圆角变量见 [styles.ts](src/client/styles.ts)。小型控件用 `--dshfw-radius-control`，按钮和内容组用 `--dshfw-radius-group`，独立面板和输入区用 `--dshfw-radius-panel`。正文优先使用 Segoe UI Variable Text 和思源黑体，代码使用等宽字体。研究工作区的 `--fw-gutter` 和 `--fw-inset` 见 [researchStyles.ts](src/client/researchStyles.ts)。
+共享字体和圆角变量见 [styles.ts](../src/client/styles.ts)。小型控件用 `--dshfw-radius-control`，按钮和内容组用 `--dshfw-radius-group`，独立面板和输入区用 `--dshfw-radius-panel`。正文优先使用 Segoe UI Variable Text 和思源黑体，代码使用等宽字体。研究工作区的 `--fw-gutter` 和 `--fw-inset` 见 [researchStyles.ts](../src/client/researchStyles.ts)。
 
 分组时优先用留白，参考 [Fluent 2 的间距与邻近原则](https://fluent2.microsoft.design/layout)。圆角和间距刻度参考 [bitcat](https://github.com/gqy20/bitcat/blob/HEAD/docs/DESIGN.md)，证据分组与阅读密度参考 [agent-dojo](https://github.com/gqy20/agent-dojo/blob/HEAD/DESIGN.md)，滚动与裁切参考 [duomei](https://github.com/gqy20/duomei/blob/HEAD/DESIGN.md)。
 

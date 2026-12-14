@@ -36,7 +36,7 @@
 
 ## 画出第一张图
 
-1. **打开示例。** 在首页点「试用第九课数据」。在「数据」里核对原始表格。
+1. **打开示例。** 在首页点「示例数据」。在「数据」里核对原始表格。
 2. **告诉 Agent 想画什么。** 导入后，输入框旁会显示已关联的项目。直接在 DSH 会话里发送下面的要求。
 
    > 以记录序号为横轴、value 为纵轴，按 group 着色画散点图。跳过空值和非数值，分别记下原因。保留其他点并保存版本。
@@ -130,4 +130,5 @@ Agent 在对话中可能无法读到任务配置里的设备故障记录。请�
 
 - [使用手册](docs/DETAIL.md) · 输入格式、运行环境、项目规则、导出与复算
 - [反馈问题](https://github.com/gqy20/dsh-figure-workbench/issues) · 请附插件版本、操作步骤和脱敏截图
-- [开发与贡献](CONTRIBUTING.md) · 本地构建、测试和发布
+- [更新日志](CHANGELOG.md) · [改进计划](https://github.com/gqy20/dsh-figure-workbench/blob/main/docs/ROADMAP.md)
+- [开发与贡献](https://github.com/gqy20/dsh-figure-workbench/blob/main/CONTRIBUTING.md) · 本地构建、测试和发布

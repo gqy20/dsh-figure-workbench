@@ -1,21 +1,28 @@
 # 开发与发布
 
-使用 Node.js 24 和 package.json 指定的 pnpm 版本。在独立仓库根目录执行以下命令。统计测试还需要 uv 和 Python。
+使用 Node.js 24 和 package.json 指定的 pnpm 版本。在独立仓库根目录执行以下命令。统计测试还需要 uv。完整科研模式使用 Windows 和 Python 3.13。与 CI 对照时将环境变量 `UV_PYTHON` 设为 `3.13.6`，在工作区也可直接运行 `../check.ps1 -Plugin figure`。
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build
-pnpm test
-pnpm pack --pack-destination .pack
+pnpm run check
+pnpm run release:notes
 ```
 
+`check` 依次运行类型检查、构建和测试。单独构建使用 `pnpm run build`。准备试装时运行 `pnpm run pack:check`，检查通过后会把安装包写入 `.pack/`。
+
+默认约定来自 [AGENTS.md](AGENTS.md)，构建时由 Host 与客户端共同读取。变更时同步核对[使用手册](docs/DETAIL.md)、自定义任务和历史版本测试。设计与计划见 [DESIGN.md](docs/DESIGN.md) 和 [ROADMAP.md](docs/ROADMAP.md)，仅在仓库维护。
+
 提交说明采用 `类型(范围): 说明`。变更包入口或运行资源时，同步核对 package.json 的 exports、files 和 DSH bundle 声明，并用生成的 tgz 在独立的桌面配置中试装。
+
+## 绘图性能
+
+运行 `pnpm run bench:layout` 测量合成数据的分组散点和边际直方图布局。构建后也可执行 `node scripts/bench-layout.mjs <旧版 figure.mjs 路径>`，先核对完整布局一致，再交替测量两版。结果不含 Python、网络、DOM 绘制与交互耗时。
 
 ## 本地试装
 
 构建后在 DSH「插件 → 添加插件」中选择包含 `package.json` 的插件目录，或填入 `.pack/` 中安装包的绝对路径。首次试装使用独立的桌面配置，避免覆盖日常数据。
 
-根 `index.js` 注册宿主路由。构建脚本生成 `host/`、`shared/` 和 `client.js`。检查安装包时应在干净的配置目录里运行 `node scripts/check-install.mjs <配置目录>`，确认入口与运行资源均可加载。界面规范见 [DESIGN.md](DESIGN.md)。
+根 `index.js` 注册宿主路由。构建脚本生成 `host/`、`shared/` 和 `client.js`。检查安装包时应在干净的配置目录里运行 `node scripts/check-install.mjs <配置目录>`，确认入口与运行资源均可加载。安装检查还会确认随包手册和默认约定可用，并排除内部设计与计划文档。
 
 ## 手动验收
 
@@ -25,5 +32,9 @@ pnpm pack --pack-destination .pack
 - 在同一项目中从普通散点图继续做 Welch 检验，核对点选、标注拖动、版本和原生会话引用。用 [lesson9 和 demo-b](docs/grouped-statistics.md) 分别验证缺少证据时退回、有记录时可以复核导出。检查归档的统计脚本、输入和重绘结果。
 
 ## 发布
+
+日常变化先写入 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]`。发版时将对应条目移至 `## [X.Y.Z] - YYYY-MM-DD`，同步修改包版本，运行 `pnpm run release:notes`。只有正式版使用 latest。preview、beta、rc 分别使用 preview、beta、next，GitHub 标为预发布。
+
+Linux 和 Windows 都运行检查。完整科研模式的 AppContainer 测试在 Windows 执行。Linux 生成并试装唯一的发布包，两个平台均通过后才会发布。发布后比对 npm 分发标签、GitHub 正文、附件 SHA-256 和 npm 包。失败重试前先检查已有版本及其完整性。
 
 npm 的 Trusted publishing 需绑定仓库 `gqy20/dsh-figure-workbench` 和工作流 `release.yml`。更新 `package.json` 版本并合入 `main` 后，在该提交上创建并推送对应的 `vX.Y.Z` 标签。GitHub Actions 校验标签、构建、测试并试装，再将同一份 `.tgz` 发布到 npm 和 GitHub Release。Release 附带 `SHA256SUMS`。

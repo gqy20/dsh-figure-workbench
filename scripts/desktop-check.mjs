@@ -357,6 +357,67 @@ async function fillEvidence(page) {
   }
 }
 
+async function exerciseFileEntry(page) {
+  const panel = await resetWorkbench(page);
+  const dropzone = panel.getByRole('button', { name: '导入数据', exact: true });
+  await dropzone.waitFor({ timeout: 30000 });
+  await page.evaluate(() => {
+    const target = document.querySelector('.fw-dropzone');
+    const data = new DataTransfer();
+    data.items.add(
+      new File(['sample,group,value\nS01,A,1\nS02,B,2\n'], 'drop.csv', { type: 'text/csv' }),
+    );
+    target.dispatchEvent(
+      new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }),
+    );
+  });
+  await page.waitForFunction(
+    () => document.querySelector('.fw-dropzone')?.getAttribute('data-dragging') === 'true',
+  );
+  await page.evaluate(() => {
+    const target = document.querySelector('.fw-dropzone');
+    target.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(
+    () => document.querySelector('.fw-dropzone')?.getAttribute('data-dragging') === 'false',
+  );
+  await page.evaluate(() => {
+    const target = document.querySelector('.fw-dropzone');
+    const data = new DataTransfer();
+    data.items.add(
+      new File(['sample,group,value\nS01,A,1\nS02,B,2\n'], 'drop.csv', { type: 'text/csv' }),
+    );
+    target.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }),
+    );
+  });
+  await panel.getByRole('button', { name: /^本地快速绘图/ }).waitFor({ timeout: 60000 });
+  const droppedName = await panel
+    .getByLabel('科研项目')
+    .locator('option:checked')
+    .innerText();
+  assert.match(droppedName, /drop\.csv/);
+  console.log('通过：拖放高亮、取消与导入');
+
+  await resetWorkbench(page);
+  const chooserPromise = page.waitForEvent('filechooser');
+  await dropzone.focus();
+  await page.keyboard.press('Enter');
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name: 'keyboard.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('sample,group,value\nS01,A,1\nS02,B,2\n'),
+  });
+  await panel.getByRole('button', { name: /^本地快速绘图/ }).waitFor({ timeout: 60000 });
+  const keyboardName = await panel
+    .getByLabel('科研项目')
+    .locator('option:checked')
+    .innerText();
+  assert.match(keyboardName, /keyboard\.csv/);
+  console.log('通过：键盘选文件');
+}
+
 async function exercise(page, app) {
   const panel = page.locator('.dshfw-root').first();
   const button = (name) => panel.getByRole('button', { name, exact: true });
@@ -512,6 +573,7 @@ async function exercise(page, app) {
   await button('来源').click();
   await capture(app, page, 1440, 900);
   await capture(app, page, 1152, 720);
+  await exerciseFileEntry(page);
 }
 
 async function main() {
@@ -550,7 +612,7 @@ async function main() {
     console.log(`  隔离配置 ${home}`);
     console.log(`  截图 ${shots}`);
     console.log(
-      '  覆盖：示例导入、快速绘图、S03 来源与原始记录、记录分页、规则面板、Welch、标注、复核、导出' +
+      '  覆盖：示例导入、快速绘图、S03 来源与原始记录、记录分页、规则面板、Welch、标注、复核、导出、键盘选文件、拖放' +
         (replay ? '、复算' : ''),
     );
   } finally {

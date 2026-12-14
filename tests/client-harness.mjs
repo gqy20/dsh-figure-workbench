@@ -69,11 +69,11 @@ export function pick(tree, label) {
 
 export const projects = [{ id: 'alpha', name: '甲' }, { id: 'beta', name: '乙' }];
 const defaultPoints = [{ id: 'p1', records: [1] }];
-export function projectView(id, version = 'v2', points = defaultPoints) {
+export function projectView(id, version = 'v2', points = defaultPoints, versionIds = ['v1', 'v2']) {
   const plan = { kind: 'scatter', title: id };
-  const versions = ['v1', 'v2'].map((key) => ({
+  const versions = versionIds.map((key, index) => ({
       id: key,
-      parent: key === 'v2' ? 'v1' : '',
+      parent: index ? versionIds[index - 1] : '',
       plan,
       count: points.length + 5,
       validation: {},

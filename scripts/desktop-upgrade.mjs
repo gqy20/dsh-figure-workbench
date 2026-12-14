@@ -405,8 +405,17 @@ result`,
     evidence,
   });
   assert.equal(reviewed.review, reviewReason, '旧版复核没有写入');
+  const agentsPath = join(
+    home,
+    'figure-workbench',
+    'research',
+    project.id,
+    'workspace',
+    'AGENTS.md',
+  );
+  assert.ok(existsSync(agentsPath), '旧版项目没有 agentsMd');
   console.log(`旧版项目 ${project.id} · 版本 ${version.id}`);
-  return { projectId: project.id, versionId: version.id };
+  return { projectId: project.id, versionId: version.id, agentsPath };
 }
 
 async function verifyCandidate(app, old) {
@@ -452,6 +461,28 @@ async function verifyCandidate(app, old) {
   assert.equal(view.review, reviewReason);
   assert.equal(view.version.id, old.versionId);
   console.log('通过：Host 历史数据');
+  assert.ok(
+    (await readFile(old.agentsPath, 'utf8')).includes(marker),
+    '候选版没有保留旧版 agentsMd',
+  );
+  console.log('通过：agentsMd 保留');
+
+  const reused = await call(page, 'reuse', {
+    id: old.projectId,
+    version: old.versionId,
+    files: [
+      {
+        name: 'next.csv',
+        data: Buffer.from('sample_id,group,value\nN01,A,5\nN02,B,7\nN03,C,9\n').toString(
+          'base64',
+        ),
+      },
+    ],
+  });
+  assert.notEqual(reused.project.id, old.projectId, '换数据复用没有创建新项目');
+  assert.equal(reused.project.policy.instructions, marker, '换数据复用没有带上旧规则');
+  assert.ok(reused.version?.id, '换数据复用没有生成版本');
+  console.log('通过：换数据复用');
 
   const exportButton = panel
     .getByRole('button', { name: new RegExp('^正式导出 ' + old.versionId + '$') })
@@ -523,7 +554,10 @@ async function main() {
     console.log(`  旧版 ${previousVersion} → 候选版 ${pkg.version}`);
     console.log(`  隔离配置 ${home}`);
     console.log(`  截图 ${shots}`);
-    console.log('  覆盖：旧版规则、复核、版本、Host 历史、导出' + (replay ? '、复算' : ''));
+    console.log(
+      '  覆盖：旧版规则、复核、版本、agentsMd、Host 历史、换数据复用、导出' +
+        (replay ? '、复算' : ''),
+    );
   } finally {
     await closeDesktop(app);
     activePid = undefined;

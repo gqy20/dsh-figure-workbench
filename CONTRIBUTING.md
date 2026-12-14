@@ -6,6 +6,7 @@
 pnpm install --frozen-lockfile
 pnpm run check
 pnpm run release:notes
+pnpm run release:check
 ```
 
 `check` 依次运行类型检查、构建和测试。单独构建使用 `pnpm run build`。准备试装时运行 `pnpm run pack:check`，检查通过后会把安装包写入 `.pack/`。
@@ -21,6 +22,8 @@ pnpm run release:notes
 运行 `pnpm run bench:interactions [次数]` 用第九课示例测量导入、留版、导出复算和 1 千／1 万点的几何耗时。Host 各步包含 uv 与 Python，`first` 列为冷启动，首次运行还会写入字节码缓存，中位数和 p95 取其后的重复操作。几何部分不含 DOM 渲染。
 
 运行 `pnpm run bench:browser [宽x高,...] [截图目录]` 在无头 Chrome 或 Edge 中渲染真实客户端，测量导入到可点选、点选高亮、表格翻页和加入第四版的耗时。页面通过本机 Host 取数，耗时包含两帧绘制等待。找不到浏览器时设置 `DSHFW_BROWSER`。
+
+原始记录表按 15 行分页，`tests/client-table.test.mjs` 用一万行确认 DOM 只保留表头和当前页。轻量留版剩余耗时主要是 matplotlib 导入与渲染；常驻 Python 工作进程会引入生命周期、隔离和取消复杂度，暂保留一次性 runner，不引入虚拟滚动。
 
 ## 本地试装
 
@@ -39,11 +42,17 @@ pnpm run test:desktop
 pnpm run test:desktop:upgrade -- --previous <0.5.0.tgz>
 ```
 
-`test:desktop` 复用 `tmp/desktop-check` 的桌面配置，安装当前构建后打开真实右侧栏，回归示例导入、快速绘图、S03 来源与原始记录、记录分页、规则面板、Welch、样本标注、复核、导出和导出复算，并保存 1440 × 900 与 1152 × 720 截图到 `tmp/desktop-check/screenshots`。首次运行会初始化配置；欢迎/登录窗口在 `BrowserWindow.show()` 处被拦截保持隐藏，再调用窗口自己的 `skip()` 进入工作区并关闭，脚本断言没有可见欢迎窗口。关闭时先 `app.close()`，超时才对测试进程树执行 `taskkill /T`，并只清理命令行包含隔离 `--user-data-dir` 的 DSH 进程。
+`test:desktop` 复用 `tmp/desktop-check` 的桌面配置，安装当前构建后打开真实右侧栏，回归示例导入、快速绘图、S03 来源与原始记录、记录分页、规则面板、Welch、样本标注、复核、导出和导出复算，并覆盖拖放高亮、取消拖放、释放导入和键盘选文件，保存 1440 × 900 与 1152 × 720 截图到 `tmp/desktop-check/screenshots`。首次运行会初始化配置；欢迎/登录窗口在 `BrowserWindow.show()` 处被拦截保持隐藏，再调用窗口自己的 `skip()` 进入工作区并关闭，脚本断言没有可见欢迎窗口。关闭时先 `app.close()`，超时才对测试进程树执行 `taskkill /T`，并只清理命令行包含隔离 `--user-data-dir` 的 DSH 进程。
 
-`test:desktop:upgrade` 使用独立的 `tmp/desktop-upgrade`，先安装旧版包，通过真实 Host 建立带项目规则、版本和复核记录的项目，再安装候选包，核对规则、复核、版本、Host 历史、导出和复算。旧版包默认查找 `.pack/gqy20-dsh-figure-workbench-0.5.0.tgz` 或 `tmp/release-v050/registry-v050.tgz`，也可用 `--previous` 指定。该脚本每次重建自己的隔离目录。
+`test:desktop:upgrade` 使用独立的 `tmp/desktop-upgrade`，先安装旧版包，通过真实 Host 建立带项目规则、版本、复核和 agentsMd 的项目，再安装候选包，核对规则、复核、版本、agentsMd、Host 历史、换数据复用、导出和复算。旧版包默认查找 `.pack/gqy20-dsh-figure-workbench-0.5.0.tgz` 或 `tmp/release-v050/registry-v050.tgz`，也可用 `--previous` 指定。该脚本每次重建自己的隔离目录。
 
-真机检查依赖桌面会话，不放入 CI。自动检查不能替代人工验收；拖放、键盘选文件和不同 DSH 版本仍按[手动验收](#手动验收)核对。欢迎窗口的隐藏与 `dshWelcome.skip()` 绑定 DSH 0.3.0-rc.1 的实现，升级宿主后应重新确认。
+真机检查依赖桌面会话，不放入 CI。自动检查不能替代人工验收；不同 DSH 版本和显示器缩放仍按[手动验收](#手动验收)核对。欢迎窗口的隐藏与 `dshWelcome.skip()` 绑定 DSH 0.3.0-rc.1 的实现，升级宿主后应重新确认。
+
+## 故障与迁移演练
+
+`tests/storage.test.mjs` 覆盖写入中断、双窗口冲突、保存失败回滚，以及把项目复制到另一 `DSH_HOME` 后重新读取规则、版本并执行导出复算。真实跨设备迁移仍需人工核对：用脱敏项目检查源文件哈希、规则、锁文件和运行环境，缺失依赖时确认缺项提示。
+
+ENOSPC 实机演练需要一块接近写满的独立卷：把 `DSH_HOME` 指向该卷，导入、留版并导出，核对提示和最后一个完整版本的保留。写入中断和保存失败回滚已由 `tests/storage.test.mjs` 覆盖；实机演练主要确认操作系统和磁盘行为，不要在日常工作盘上操作。
 
 ## 手动验收
 
@@ -58,7 +67,7 @@ pnpm run test:desktop:upgrade -- --previous <0.5.0.tgz>
 
 ## 发布
 
-日常变化先写入 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]`。更新包版本时为对应条目建立 `## [X.Y.Z]` 小节并运行 `pnpm run release:notes`。可以手动运行 GitHub Actions 的 Check and release 工作流，验证双平台测试及安装包。正式发布时补上发布日期。只有正式版使用 latest。preview、beta、rc 分别使用 preview、beta、next，GitHub 标为预发布。
+日常变化先写入 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]`。更新包版本时为对应条目建立 `## [X.Y.Z]` 小节并运行 `pnpm run release:notes`。`pnpm run release:check` 在本机核对包版本、更新日志、分发标签、双平台工作流和兼容性记录；它不替代 GitHub Actions 的 Check and release 工作流，也不替代 preview、beta、rc 和正式版的渠道演练。正式发布时补上发布日期。只有正式版使用 latest。preview、beta、rc 分别使用 preview、beta、next，GitHub 标为预发布。
 
 Linux 和 Windows 都运行检查。完整科研模式的 AppContainer 测试在 Windows 执行。Linux 生成并试装唯一的发布包，两个平台均通过后才会发布。发布后比对 npm 分发标签、GitHub 正文、附件 SHA-256 和 npm 包。失败重试前先检查已有版本及其完整性。
 

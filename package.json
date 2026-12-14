@@ -64,6 +64,7 @@
     "bench:interactions": "node scripts/build.mjs && node scripts/bench-interactions.mjs",
     "bench:browser": "node scripts/build.mjs && node scripts/bench-browser.mjs",
     "release:notes": "node scripts/release-notes.mjs",
+    "release:check": "node scripts/check-release-config.mjs",
     "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
   },
   "devDependencies": {

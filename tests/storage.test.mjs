@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile, mkdir, rm, readdir, appendFile, mkdtemp } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rm, readdir, appendFile, mkdtemp, cp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -170,4 +170,37 @@ test('an interrupted rule save keeps the last rules visible and can be retried',
   assert.equal(saved.project.policy.rules, '重新核对后的规则');
   assert.equal(await readFile(join(dir, rule), 'utf8'), saved.project.policy.rules);
   assert.ok(!(await readdir(dir)).includes('project.pending.json'));
+});
+
+test('a project migrates to another DSH_HOME with rules, version and replay', async () => {
+  const p = await importProject(windowA);
+  const view = await windowA.dispatch('view', { id: p.id });
+  await windowA.dispatch('rules', {
+    id: p.id,
+    policy: { ...view.project.policy, instructions: '迁移测试约定' },
+  });
+  const run = await windowA.dispatch('run', { id: p.id, plan: initialPlan(p.profiles[0]) });
+  assert.equal(run.version.id, 'v1');
+
+  const targetHome = await mkdtemp(join(tmpdir(), 'figure-migrate-'));
+  const targetRoot = join(targetHome, 'figure-workbench', 'research');
+  await mkdir(targetRoot, { recursive: true });
+  await cp(root(p.id), join(targetRoot, p.id), { recursive: true });
+  const previousHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = targetHome;
+  try {
+    const migrated = new ResearchController(new AgentBridge());
+    const loaded = await migrated.dispatch('view', { id: p.id });
+    assert.equal(loaded.project.policy.instructions, '迁移测试约定');
+    assert.equal(loaded.version.id, 'v1');
+    const exported = await migrated.dispatch('export', { id: p.id });
+    execFileSync(process.execPath, ['replay.mjs'], {
+      cwd: exported.path,
+      env: { ...process.env, PYTHONUTF8: '1' },
+      stdio: 'ignore',
+    });
+  } finally {
+    process.env.DSH_HOME = previousHome;
+    await rm(targetHome, { recursive: true, force: true });
+  }
 });

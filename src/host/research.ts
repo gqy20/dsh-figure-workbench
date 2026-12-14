@@ -132,7 +132,6 @@ async function runLocked(
         env: {
           ...process.env,
           DSHFW_ENV_ROOT: join(directory(p.id), 'environments'),
-          PYTHONDONTWRITEBYTECODE: '1',
           PYTHONUTF8: '1',
           MPLBACKEND: 'Agg',
         },

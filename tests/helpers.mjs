@@ -67,7 +67,7 @@ export async function runStats(request) {
   const outPath = join(directory, 'stdout.json');
   const errPath = join(directory, 'stderr.txt');
   const code = await runToFiles(
-    ['run', '--no-cache', 'python', PYTHON, '--request', requestPath],
+    ['run', '--no-project', 'python', PYTHON, '--request', requestPath],
     outPath,
     errPath,
   );

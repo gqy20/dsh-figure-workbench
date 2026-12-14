@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grouped statistics for the interactive figure workbench (stdlib only).
 
-The workbench runs this file with `uv run --no-cache python` and communicates
+The workbench runs this file with `uv run --no-project python` and communicates
 through one JSON request file and one JSON document on stdout. Nothing here
 depends on the lesson-nine dataset: columns, group labels, sample numbering and
 the comparison pair all come from the request.

@@ -1,7 +1,6 @@
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { runPythonStats } from './python.js';
 import { PYTHON_SCRIPT, PACKAGE_ROOT } from './paths.js';
 import {
   DEFAULT_EVIDENCE_FIELDS,
@@ -10,7 +9,7 @@ import {
   validateScriptPatch,
   PALETTE,
 } from '../shared/figure.js';
-import type { EvidenceRecord, StatsReceipt } from '../shared/types.js';
+import type { EvidenceRecord, PythonReport, StatsReceipt } from '../shared/types.js';
 import {
   welchLayout,
   evidenceIds,
@@ -172,7 +171,6 @@ export async function writeStatistics(
   version: string,
   plan: Plan,
   out: Output,
-  reuse = false,
 ) {
   const task = plan.welch!;
   const { sampleId, group, value } = task.mapping;
@@ -193,12 +191,9 @@ export async function writeStatistics(
   if (!primaryPair.every((g) => groups.includes(g))) throw Error('主要比较组不属于当前数据');
   const exclude = evidenceIds(plan);
   const request = { input: 'welch.csv', mapping, groups, primaryPair, exclude };
-  const input = join(dir, request.input);
   await copyFile(join(PACKAGE_ROOT, 'scripts', 'replay.mjs'), join(dir, 'replay.mjs'));
   await writeFile(join(dir, 'welch-request.json'), json(request));
-  const report: Awaited<ReturnType<typeof runPythonStats>> = reuse
-    ? JSON.parse(await readFile(join(dir, 'statistics.json'), 'utf8'))
-    : await runPythonStats({ ...request, input });
+  const report = JSON.parse(await readFile(join(dir, 'statistics.json'), 'utf8')) as PythonReport;
   if (!report.ok) throw Error(report.error?.message ?? '统计失败');
   report.input.path = 'welch.csv';
   await writeFile(join(dir, 'statistics.json'), json(report));

@@ -102,6 +102,8 @@ async function prepareProject(dir: string, p: Research, plan: Plan) {
 async function execute(dir: string, p: Research, plan?: Plan, signal?: AbortSignal) {
   if (plan?.mode === 'full') await prepareProject(dir, p, plan);
   for (const name of runner) await copyFile(join(PACKAGE_ROOT, 'python', name), join(dir, name));
+  if (plan?.welch)
+    await copyFile(join(PACKAGE_ROOT, 'python', 'figure_stats.py'), join(dir, 'figure_stats.py'));
   if (plan && plan.mode !== 'full' && !plan.welch)
     await copyFile(join(PACKAGE_ROOT, 'scripts', 'replay.mjs'), join(dir, 'replay.mjs'));
   for (const [i] of p.files.entries())
@@ -397,6 +399,12 @@ export async function trial(
   return analyze(p, base.id, base.plan, '排除试算', signal, { records, reason: why });
 }
 
+async function reuseStage(p: Research, base: Revision, temp: string, name: string) {
+  const bytes = await readFile(join(directory(p.id), base.id, name));
+  if (hash(bytes) !== base.hashes[name]) throw Error('上游数据已改变 · ' + name);
+  await writeFile(join(temp, name), bytes);
+}
+
 export async function analyze(
   p: Research,
   parent: string,
@@ -453,27 +461,51 @@ export async function analyze(
         : '核验并沿用 ' + stages.table + ' 的数据表',
       id,
     );
-    const out = await execute(temp, p, plan, signal);
-    if (mapping) bindSamples(p, plan, out.rows, mapping);
-    signal?.throwIfAborted();
-    if (plan.welch) {
-      await log(
-        p.id,
-        'statistics.before',
-        stages.analysis === id ? '计算 Welch 检验' : '沿用 ' + stages.analysis + ' 的检验回执',
-        id,
-      );
-      await writeStatistics(temp, p, id, plan, out, stages.analysis !== id);
+    // Appearance-only edits reuse the parent's verified table, analysis and
+    // statistics. Only the rule check and the Node-side figure are repeated.
+    const reused = !!plan.welch && !!base && plan.mode !== 'full' && stages.analysis !== id;
+    let out: Output;
+    if (reused) {
+      for (const name of ['clean.csv', 'welch.csv']) await reuseStage(p, base, temp, name);
+      for (const name of runner)
+        await copyFile(join(PACKAGE_ROOT, 'python', name), join(temp, name));
+      for (const [i] of p.files.entries())
+        await copyFile(join(directory(p.id), 'input-' + i), join(temp, 'input-' + i));
+      await writeFile(join(temp, 'request.json'), serialize({ files: p.files, plan, ...p.policy }));
+      out = await readOutput(p, base);
+      await log(p.id, 'statistics.before', '沿用 ' + base.id + ' 的检验回执', id);
       await log(p.id, 'rules.before', '根据最终统计回执检查规则', id);
-      out.verdict = JSON.parse(await runLocked(temp, p, 'check', false, signal));
       await writeFile(join(temp, 'result.json'), serialize(out));
+      out.verdict = JSON.parse(await runLocked(temp, p, 'check', false, signal));
+      await writeStatistics(temp, p, id, plan, out);
       await log(
         p.id,
         'statistics.welch',
         JSON.stringify({ primary: out.receipt?.primary, excluded: out.receipt?.excluded }),
         id,
       );
+    } else {
+      if (plan.welch) {
+        await log(
+          p.id,
+          'statistics.before',
+          stages.analysis === id ? '计算 Welch 检验' : '沿用 ' + stages.analysis + ' 的检验回执',
+          id,
+        );
+        await log(p.id, 'rules.before', '根据最终统计回执检查规则', id);
+      }
+      out = await execute(temp, p, plan, signal);
+      if (plan.welch) {
+        await writeStatistics(temp, p, id, plan, out);
+        await log(
+          p.id,
+          'statistics.welch',
+          JSON.stringify({ primary: out.receipt?.primary, excluded: out.receipt?.excluded }),
+          id,
+        );
+      }
     }
+    if (mapping) bindSamples(p, plan, out.rows, mapping);
     signal?.throwIfAborted();
     const python = plan.mode === 'full' ? undefined : out.runtime?.python;
     if (python) await writeFile(join(temp, '.python-version'), python);

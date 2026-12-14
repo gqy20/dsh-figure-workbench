@@ -638,6 +638,9 @@ test('staged clean, Welch, verified annotation, source-bound trial, reuse and ra
   assert.equal(v3.version, 'v3');
   assert.deepEqual(v3.verification.stages, { table: 'v1', analysis: 'v2', plot: 'v3' });
   assert.equal(v3.verification.sameStatistics, true);
+  const priorStats = JSON.parse(await readFile(join(root(id), 'v2', 'statistics.json'), 'utf8'));
+  const reusedStats = JSON.parse(await readFile(join(root(id), 'v3', 'statistics.json'), 'utf8'));
+  assert.equal(reusedStats.generatedAt, priorStats.generatedAt);
   const latest = await selected.invoke('context');
   assert.equal(latest.selectionVersion, 'v2');
   assert.equal(latest.version, 'v3');

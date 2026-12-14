@@ -6,6 +6,7 @@
 
 import csv
 import hashlib
+import importlib.util
 import io
 import json
 import math
@@ -500,6 +501,86 @@ def render(base, result, plan):
     plt.close(fig)
 
 
+def js_text(value):
+    if value is None:
+        return ""
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def welch_statistics(base, req, result):
+    task = req["plan"]["welch"]
+    columns = [task["mapping"]["sampleId"], task["mapping"]["group"], task["mapping"]["value"]]
+    raw = [
+        [
+            js_text(
+                (record["cleaned"] if record.get("cleaned") is not None else record["raw"]).get(
+                    column
+                )
+            )
+            for column in columns
+        ]
+        for record in result["rows"]
+    ]
+    configured = task.get("groupOrder") or []
+    groups = (
+        configured
+        if configured
+        else list(dict.fromkeys(cell[1].strip() for cell in raw if cell[1].strip()))
+    )
+    if not 2 <= len(groups) <= 60:
+        raise ValueError("分组检验需要 2 至 60 个有效组名")
+    if len(groups) > 2 and not task.get("primaryPair"):
+        raise ValueError("存在多组数据，请指定主要比较的两个组")
+    primary_pair = task.get("primaryPair") or [groups[0], groups[1]]
+    if not all(group in groups for group in primary_pair):
+        raise ValueError("主要比较组不属于当前数据")
+    exclude = list(
+        dict.fromkeys(
+            sample
+            for step in req["plan"].get("exclusions", [])
+            for sample in step.get("samples", [])
+        )
+    )
+    request = {
+        "input": "welch.csv",
+        "mapping": {"sampleId": "sample_id", "group": "group", "value": "value"},
+        "groups": groups,
+        "primaryPair": primary_pair,
+        "exclude": exclude,
+    }
+    write_stage(base, "welch-request.json", request)
+    script = base / "figure_stats.py"
+    spec = importlib.util.spec_from_file_location("dshfw_figure_stats", script)
+    module = importlib.util.module_from_spec(spec)
+    prior = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+        report = module.analyze(request)
+    except Exception as error:
+        raise ValueError("统计脚本失败 · " + str(error)) from error
+    finally:
+        sys.dont_write_bytecode = prior
+    if not report.get("ok"):
+        raise ValueError(report.get("error", {}).get("message", "统计失败"))
+    report["input"]["path"] = "welch.csv"
+    write_stage(base, "statistics.json", report)
+    if report["input"]["sha256"] != hashlib.sha256((base / "welch.csv").read_bytes()).hexdigest():
+        raise ValueError("统计输入或脚本已变更")
+    if report.get("runtime", {}).get("sourceSha256") != hashlib.sha256(script.read_bytes()).hexdigest():
+        raise ValueError("统计输入或脚本已变更")
+    primary = report.get("primary")
+    if primary and primary.get("p") is not None:
+        result["analysis"][primary["key"] + " · p"] = primary["p"]
+    return {key: report[key] for key in ("groups", "primary", "pairs", "effective")}
+
+
 def main(base, mode):
     req = json.loads((base / "request.json").read_text(encoding="utf-8"))
     if mode == "preview":
@@ -571,9 +652,7 @@ def main(base, mode):
             data = transform(rows, req["files"], plan, full)
         write_stage(base, "analysis.json", {"result":data, "mapped":[r.get("mapped") for r in rows]})
         result.update(data)
-        result["verdict"] = None if plan.get("welch") else verify_rules(rows, plan, req["check"], **data)
-        if plan["kind"] != "table" and not plan.get("welch"):
-            render(base, result, plan)
+        result.setdefault("analysis", {})
         if plan.get("welch"):
             mapping=plan["welch"]["mapping"]
             with (base / "welch.csv").open("w", encoding="utf-8", newline="") as stream:
@@ -582,6 +661,15 @@ def main(base, mode):
                 for record in rows:
                     source=fields(record)
                     writer.writerow([source[mapping[k]] for k in ("sampleId","group","value")])
+            statistics = welch_statistics(base, req, result)
+            result["verdict"] = verify_rules(
+                rows, plan, req["check"], result["points"],
+                result["dropped"], result["analysis"], statistics,
+            )
+        else:
+            result["verdict"] = verify_rules(rows, plan, req["check"], **data)
+        if plan["kind"] != "table" and not plan.get("welch"):
+            render(base, result, plan)
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
     if len(text) > 16000000:
         raise ValueError("结果过大，请拆分项目")

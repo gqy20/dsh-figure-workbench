@@ -72,24 +72,18 @@ try {
     console.log('原件、清洗表、分析结果与归档指纹一致');
   } else {
     for (const f of ['table.json', 'clean.csv', 'analysis.json', 'welch.csv']) verify(f);
-    const report = JSON.parse(
-      run('uv', [
-        'run',
-        '--no-project',
-        ...pythonArgs,
-        'python',
-        'figure_stats.py',
-        '--request',
-        'welch-request.json',
-      ]),
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(dir, 'welch-request.json'), 'utf8')),
+      JSON.parse(archived('welch-request.json')),
+      '统计请求与留版不一致',
     );
+    const report = JSON.parse(readFileSync(join(dir, 'statistics.json'), 'utf8'));
     const { generatedAt, runtime, ...stats } = report;
     const { generatedAt: _, runtime: __, ...expected } = JSON.parse(archived('statistics.json'));
     assert.deepEqual(stats, expected, '统计结果与留版不一致');
-    writeFileSync(join(dir, 'statistics.json'), JSON.stringify(report));
-    const verdict = JSON.parse(run('uv', [...runnerArgs, 'check', '--workdir']));
-    assert.equal(verdict, true, '当前规则未通过');
-    assert.equal(verdict, v.verdict, '复算规则结果不同');
+    const result = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
+    assert.equal(result.verdict, true, '当前规则未通过');
+    assert.equal(result.verdict, v.verdict, '复算规则结果不同');
     const receipt = JSON.parse(archived('receipt.json'));
     assert.deepEqual(receipt.primary, report.primary);
     assert.deepEqual(receipt.groupStats, report.groups);

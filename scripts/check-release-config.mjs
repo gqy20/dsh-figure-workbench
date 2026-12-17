@@ -29,6 +29,8 @@ for (const text of [
   'release-channel.mjs',
   'release-notes.mjs',
   'curl --silent --show-error --retry 3',
+  'packages: write',
+  'registry-url: https://npm.pkg.github.com',
 ]) {
   assert.ok(workflow.includes(text), '发布工作流缺少：' + text);
 }

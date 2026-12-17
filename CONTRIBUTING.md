@@ -71,4 +71,6 @@ ENOSPC 实机演练需要一块接近写满的独立卷：把 `DSH_HOME` 指向�
 
 Linux 和 Windows 都运行检查。完整科研模式的 AppContainer 测试在 Windows 执行。Linux 生成并试装唯一的发布包，两个平台均通过后才会发布。发布后比对 npm 分发标签、GitHub 正文、附件 SHA-256 和 npm 包。失败重试前先检查已有版本及其完整性。
 
-npm 的 Trusted publishing 需绑定仓库 `gqy20/dsh-figure-workbench` 和工作流 `release.yml`。更新 `package.json` 版本并合入 `main` 后，在该提交上创建并推送对应的 `vX.Y.Z` 标签。GitHub Actions 校验标签、构建、测试并试装，再将同一份 `.tgz` 发布到 npm 和 GitHub Release。Release 附带 `SHA256SUMS`。
+npm 的 Trusted publishing 需绑定仓库 `gqy20/dsh-figure-workbench` 和工作流 `release.yml`。更新 `package.json` 版本并合入 `main` 后，在该提交上创建并推送对应的 `vX.Y.Z` 标签。GitHub Actions 校验标签、构建、测试并试装，再将同一份 `.tgz` 发布到 npm、GitHub Release 和 GitHub Packages。Release 附带 `SHA256SUMS`，两个注册表沿用相同的分发标签。
+
+GitHub Packages 使用独立任务和带 `packages: write` 权限的 `GITHUB_TOKEN`。重跑时若该版本已存在，须通过 SHA-512 比对才能跳过。若任务报权限错误，在包设置的 **Manage Actions access** 中核对本仓库的写权限。
